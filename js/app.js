@@ -35,7 +35,7 @@
   var BALANCE_FIELDS = [['balance_upper', 'balUpper'], ['balance_lower', 'balLower'], ['balance_upper_lower', 'balUpperLower']];
   var BALANCE_LEVELS = ['balanced', 'slightly', 'extremely'];
 
-  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'bmi', 'smm_kg', 'fat_mass_kg', 'calf_cm', 'grip_right_kg', 'grip_left_kg',
+  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'bmi', 'smm_kg', 'fat_mass_kg', 'grip_right_kg', 'grip_left_kg',
     'chair_stand_s', 'gait_speed_ms', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_chair_s', 'sixmwt_m']
     .concat(SEGMENTS.map(function (s) { return s[0]; }));
 
@@ -568,7 +568,7 @@
       '<div class="card"><h2>' + esc(t('assessments')) + '</h2>' +
         (list.length ? '<div class="table-wrap"><table><thead><tr>' +
           '<th>' + esc(t('assessedOn')) + '</th><th>' + esc(t('liveResult')) + '</th>' +
-          '<th class="num">SARC-F</th><th class="num hide-sm">' + esc(t('calf')) + '</th>' +
+          '<th class="num">SARC-F</th>' +
           '<th class="num">' + esc(t('grip')) + '</th><th class="num hide-sm">' + esc(t('chairStand')) + '</th>' +
           '<th class="num hide-sm">' + esc(t('gaitSpeed')) + '</th></tr></thead><tbody>' +
           list.map(function (a) {
@@ -576,7 +576,6 @@
               '<td class="nowrap"><a href="#/assessment/' + esc(a.id) + '">' + fmtDate(a.assessed_on) + '</a></td>' +
               '<td>' + badge(a.result) + '</td>' +
               '<td class="num">' + dash(AWGS.sarcFTotal(a)) + '</td>' +
-              '<td class="num hide-sm">' + dash(a.calf_cm) + '</td>' +
               '<td class="num">' + dash(a.grip_kg) + '</td>' +
               '<td class="num hide-sm">' + dash(a.chair_stand_s) + '</td>' +
               '<td class="num hide-sm">' + dash(a.gait_speed_ms) + '</td></tr>';
@@ -765,7 +764,6 @@
       var checked = form.querySelector('input[name="' + k + '"]:checked');
       a[k] = checked ? Number(checked.value) : null;
     });
-    a.finger_ring_gap = form.finger_ring_gap.value === '' ? null : form.finger_ring_gap.value === '1';
     BALANCE_FIELDS.forEach(function (b) { a[b[0]] = form[b[0]].value || null; });
     // Muscle mass comes from InBody (BIA): ASM = both arms + both legs of Segmental Lean Analysis.
     a.asm_kg = AWGS.asmFromSegments(a);
@@ -919,15 +917,6 @@
                   '<span class="pts">' + score + '</span><span>' + esc(label) + '</span></label>';
               }).join('') + '</div></div>';
           }).join('') +
-          '<div class="form-grid" style="margin-top:12px">' +
-            numberField('calf_cm', t('calf'), { min: 10, max: 80, hint: t('calfHint') + ' · ' + lt(S.calf[sex]) }) +
-            '<div class="field"><label for="f-finger_ring_gap">' + esc(t('fingerRing')) + '</label>' +
-              '<select id="f-finger_ring_gap" name="finger_ring_gap">' +
-                '<option value="">' + esc(t('notDone')) + '</option>' +
-                '<option value="0">' + esc(t('fingerRingNoGap')) + '</option>' +
-                '<option value="1">' + esc(t('fingerRingGap')) + '</option></select>' +
-              '<span class="hint">' + esc(t('fingerRingHint')) + '</span></div>' +
-          '</div>' +
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
@@ -1137,9 +1126,9 @@
           row(t('height'), a.height_cm) +
           group(sectionName('secCaseFinding')) +
           row('SARC-F', r.sarcF === null ? null : r.sarcF + ' / 10', '≥ ' + S.sarcF, r.sarcF === null ? null : r.sarcF >= S.sarcF, pn) +
-          row(t('calf'), a.calf_cm, '< ' + S.calf[sex], r.lowCalf, pn) +
-          row('SARC-CalF', r.sarcCalF, '≥ ' + S.sarcCalF, r.sarcCalF === null ? null : r.sarcCalF >= S.sarcCalF, pn) +
-          row(t('fingerRing'), r.fingerRingGap === null ? null : (r.fingerRingGap ? t('fingerRingGap') : t('fingerRingNoGap')), '', r.fingerRingGap, pn) +
+          (r.lowCalf !== null ? row(t('calf'), a.calf_cm, '< ' + S.calf[sex], r.lowCalf, pn) : '') +  // older records only
+          (r.sarcCalF !== null ? row('SARC-CalF', r.sarcCalF, '≥ ' + S.sarcCalF, r.sarcCalF >= S.sarcCalF, pn) : '') +
+          (r.fingerRingGap !== null ? row(t('fingerRing'), r.fingerRingGap ? t('fingerRingGap') : t('fingerRingNoGap'), '', r.fingerRingGap, pn) : '') +
           group(sectionName('secStrength')) +
           (a.grip_right_kg !== null && a.grip_right_kg !== undefined ? row(t('gripRight'), a.grip_right_kg) : '') +
           (a.grip_left_kg !== null && a.grip_left_kg !== undefined ? row(t('gripLeft'), a.grip_left_kg) : '') +

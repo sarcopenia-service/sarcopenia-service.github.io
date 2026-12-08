@@ -285,7 +285,7 @@
         severe: 'ภาวะกล้ามเนื้อน้อยรุนแรง (AWGS 2019)'
       },
       advice: {
-        incomplete: 'คัดกรองด้วย SARC-F รอบน่อง หรือ finger-ring test แล้ววัดแรงบีบมือ',
+        incomplete: 'คัดกรองด้วย SARC-F แล้ววัดแรงบีบมือ',
         not_applicable: 'AWGS 2025 ใช้กับผู้ที่อายุ 50 ปีขึ้นไป',
         case_negative: 'คัดกรองผลลบ คัดกรองซ้ำปีละครั้ง SARC-F อาจพลาดผู้ป่วยได้ ถ้ายังสงสัยทางคลินิกให้วัดแรงบีบมือ',
         needs_assessment: 'คัดกรองผลบวก วัดแรงบีบมือเป็นขั้นต่อไป',
@@ -593,7 +593,7 @@
         severe: 'Severe sarcopenia (AWGS 2019)'
       },
       advice: {
-        incomplete: 'Screen with SARC-F, calf circumference or the finger-ring test, then measure grip strength.',
+        incomplete: 'Screen with SARC-F, then measure grip strength.',
         not_applicable: 'AWGS 2025 applies from age 50.',
         case_negative: 'Negative screen. Re-screen yearly. SARC-F misses many cases, so test grip if you are still clinically concerned.',
         needs_assessment: 'Positive screen. Measure handgrip strength next.',
