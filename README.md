@@ -130,3 +130,22 @@ anon key ใส่ในเว็บได้ตามปกติ ข้อม�
 - แนะนำให้ใช้รหัสผู้ป่วยและชื่อย่อแทนชื่อ-นามสกุลจริง
 - ตรวจสอบนโยบายข้อมูลของหน่วยงานก่อนใช้กับผู้ป่วยจริง
 - Supabase ฟรีแพ็กเกจจะหยุดโปรเจกต์ชั่วคราวถ้าไม่มีการใช้งาน 7 วัน (กดเปิดใหม่ได้ใน dashboard) ควร export ข้อมูลสำรองเป็นระยะ
+
+## ส่งข้อมูลไป Google Sheets อัตโนมัติ
+
+ทุกครั้งที่เพิ่ม แก้ไข หรือลบข้อมูลในเว็บ ฐานข้อมูลจะส่งการเปลี่ยนแปลงไปที่ Google Apps Script ซึ่งเขียนลง Google Sheet (แท็บ Patients / Assessments / Physicians) ภายในไม่กี่วินาที
+
+1. สร้าง Google Sheet → Extensions → Apps Script → วาง `google-apps-script/Code.gs` แล้วใส่ `TOKEN` (สุ่มเอง ยาว ๆ)
+2. Deploy → New deployment → Web app · Execute as: Me · Who has access: Anyone → คัดลอก Web app URL
+3. Supabase SQL Editor:
+
+```sql
+insert into private.settings (key, value) values ('sheets_webhook_url', '<WEB_APP_URL>?token=<TOKEN>')
+on conflict (key) do update set value = excluded.value;
+-- ส่งข้อมูลที่มีอยู่แล้วทั้งหมดไปครั้งแรก
+update public.physicians set name = name;
+update public.patients set updated_at = updated_at;
+update public.assessments set notes = notes;
+```
+
+Sheet มีข้อมูลผู้ป่วยจริง อย่าแชร์ให้คนที่ไม่เกี่ยวข้อง

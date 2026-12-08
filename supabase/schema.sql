@@ -351,3 +351,61 @@ create policy "admins manage" on public.physicians
   for all to authenticated
   using (public.is_admin())
   with check (public.is_admin());
+
+-- Google Sheets sync ---------------------------------------------------------
+-- Every insert, update and delete in physicians, patients and assessments is sent
+-- to a Google Apps Script web app (google-apps-script/Code.gs) that keeps a Google
+-- Sheet in step. Nothing is sent until its URL (with ?token=...) is saved:
+--   insert into private.settings (key, value) values ('sheets_webhook_url', 'https://script.google.com/...?token=...')
+--   on conflict (key) do update set value = excluded.value;
+-- private is not exposed through the API, so the URL and token stay server-side.
+
+create extension if not exists pg_net with schema extensions;
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create table if not exists private.settings (
+  key   text primary key,
+  value text not null
+);
+revoke all on private.settings from public, anon, authenticated;
+
+create or replace function private.sheets_sync()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  target text;
+begin
+  select value into target from private.settings where key = 'sheets_webhook_url';
+  if target is null or target = '' then
+    return null;
+  end if;
+  perform net.http_post(
+    url := target,
+    body := jsonb_build_object(
+      'type', tg_op,
+      'table', tg_table_name,
+      'record', case when tg_op <> 'DELETE' then to_jsonb(new) end,
+      'old_record', case when tg_op <> 'INSERT' then to_jsonb(old) end
+    ),
+    timeout_milliseconds := 10000
+  );
+  return null;
+end;
+$$;
+
+drop trigger if exists sheets_sync on public.physicians;
+create trigger sheets_sync after insert or update or delete on public.physicians
+  for each row execute function private.sheets_sync();
+
+drop trigger if exists sheets_sync on public.patients;
+create trigger sheets_sync after insert or update or delete on public.patients
+  for each row execute function private.sheets_sync();
+
+drop trigger if exists sheets_sync on public.assessments;
+create trigger sheets_sync after insert or update or delete on public.assessments
+  for each row execute function private.sheets_sync();
