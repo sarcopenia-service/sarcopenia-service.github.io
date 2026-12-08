@@ -2,7 +2,7 @@
 
 ## Overview
 - ชื่อแอป: **Sarcopenia Service** (ใช้ชื่อนี้ทุกที่ ห้ามใช้ "Sarcopenia Program")
-- GitHub repo: `sarcopenia-service` (บัญชี `bubberry1123-cpu`)
+- GitHub repo: `sarcopenia-service/sarcopenia-service.github.io` (Organization ของบัญชี `bubberry1123-cpu`) · เว็บ: https://sarcopenia-service.github.io/
 - ผู้ใช้: นักกายภาพ/บุคลากรการแพทย์ คัดกรองผู้ป่วย
 - ฟีเจอร์: คัดกรองตาม AWGS 2025 (Chen LK, Nat Aging 2025) แยกเกณฑ์อายุ 50–64 / 65+ + เก็บประวัติและติดตามผลผู้ป่วยรายคน + ล็อกอิน
 - ภาษาในแอป: ไทย/อังกฤษ (สลับได้)
