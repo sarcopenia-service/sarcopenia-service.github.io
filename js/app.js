@@ -572,7 +572,7 @@
           '<th class="num">' + esc(t('grip')) + '</th><th class="num hide-sm">SPPB</th></tr></thead><tbody>' +
           list.map(function (a) {
             return '<tr class="clickable" data-id="' + esc(a.id) + '">' +
-              '<td class="nowrap"><a href="#/assessment/' + esc(a.id) + '">' + fmtDate(a.assessed_on) + '</a></td>' +
+              '<td class="nowrap"><a href="#/assessment/' + esc(a.id) + '">' + fmtDate(a.assessed_on) + '</a>' + (a.visit_type === 'reassessment' ? '<div class="muted small">' + esc(t('visit_reassessment')) + '</div>' : '') + '</td>' +
               '<td>' + badge(a.result) + '</td>' +
               '<td class="num">' + dash(AWGS.sarcFTotal(a)) + '</td>' +
               '<td class="num">' + dash(a.grip_kg) + '</td>' +
@@ -758,9 +758,10 @@
       var v = form[k].value;
       a[k] = v === '' ? null : Number(v);
     });
+    a.visit_type = (form.querySelector('input[name="visit_type"]:checked') || {}).value || 'initial';
     AWGS.SARC_F_ITEMS.forEach(function (k) {
       var checked = form.querySelector('input[name="' + k + '"]:checked');
-      a[k] = checked ? Number(checked.value) : null;
+      a[k] = checked && a.visit_type === 'initial' ? Number(checked.value) : null;  // no SARC-F on reassessment
     });
     BALANCE_FIELDS.forEach(function (b) { a[b[0]] = form[b[0]].value || null; });
     // Muscle mass comes from InBody (BIA): ASM = both arms + both legs of Segmental Lean Analysis.
@@ -871,7 +872,8 @@
     var results = await Promise.all([
       sb.from('patients').select('*').eq('id', patientId).maybeSingle(),
       sb.from('assessments').select('height_cm').eq('patient_id', patientId)
-        .not('height_cm', 'is', null).order('assessed_on', { ascending: false }).limit(1)
+        .not('height_cm', 'is', null).order('assessed_on', { ascending: false }).limit(1),
+      sb.from('assessments').select('id').eq('patient_id', patientId).limit(1)
     ]);
     if (stale(seq)) return;
     if (results[0].error) throw results[0].error;
@@ -887,6 +889,7 @@
     }
 
     var lastHeight = results[1].data && results[1].data[0] ? results[1].data[0].height_cm : null;
+    var defaultVisit = results[2].data && results[2].data.length ? 'reassessment' : 'initial';
     var sex = p.sex, ageNow = patientAge(p), c = cutoffsFor(ageNow), S = AWGS.SCREEN;
     var items = t('sarcFItems');
     var lt = function (v) { return t('cutoff') + ' < ' + v; };
@@ -899,9 +902,14 @@
         '<div class="card"><div class="form-grid">' +
           '<div class="field"><label for="f-date">' + esc(t('assessedOn')) + '</label>' +
             '<input id="f-date" name="assessed_on" type="date" required max="' + today() + '" value="' + today() + '"></div>' +
+          '<div class="field"><span class="label">' + esc(t('visitType')) + '</span>' +
+            '<div class="segctl" role="radiogroup" aria-label="' + esc(t('visitType')) + '">' +
+            ['initial', 'reassessment'].map(function (v) {
+              return '<label><input type="radio" name="visit_type" value="' + v + '"' + (v === defaultVisit ? ' checked' : '') + '><span>' + esc(t('visit_' + v)) + '</span></label>';
+            }).join('') + '</div></div>' +
         '</div></div>' +
 
-        '<div class="card"><fieldset><legend>' + esc(t('secCaseFinding')) + '</legend>' +
+        '<div class="card numbered" id="card-screen"><fieldset><legend>' + esc(t('secCaseFinding')) + '</legend>' +
           '<div class="sarcf-head"><h3>' + esc(t('sarcF')) + '</h3><span id="sarcf-total"></span></div>' +
           // One row per item: name + question on the left, a joined 0/1/2 control on the right.
           '<ol class="sarcf-list">' + AWGS.SARC_F_ITEMS.map(function (k, i) {
@@ -916,13 +924,13 @@
           }).join('') + '</ol>' +
         '</fieldset></div>' +
 
-        '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
+        '<div class="card numbered"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
           '<div class="form-grid">' +
             numberField('grip_right_kg', t('gripRight'), { min: 0, max: 100 }) +
             numberField('grip_left_kg', t('gripLeft'), { min: 0, max: 100 }) +
           '</div><p id="grip-out" class="test-out"></p></fieldset></div>' +
 
-        '<div class="card"><fieldset><legend>' + esc(t('secMass')) + '</legend>' +
+        '<div class="card numbered"><fieldset><legend>' + esc(t('secMass')) + ' <span id="mass-optional" class="muted" hidden>(' + esc(t('optional')) + ')</span></legend>' +
           '<div class="form-grid">' +
             numberField('height_cm', t('height'), { min: 80, max: 250, value: lastHeight }) +
             numberField('weight_kg', t('weight'), { min: 10, max: 300 }) +
@@ -946,7 +954,7 @@
           '</div>' +
         '</fieldset></div>' +
 
-        '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
+        '<div class="card numbered"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
           '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
             '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
               '<div class="form-grid">' +
@@ -985,6 +993,10 @@
     form.bmi.addEventListener('input', function () { bmiTyped = form.bmi.value !== ''; });
 
     function update() {
+      // Reassessment: no SARC-F, InBody optional.
+      var reassess = (form.querySelector('input[name="visit_type"]:checked') || {}).value === 'reassessment';
+      document.getElementById('card-screen').hidden = reassess;
+      document.getElementById('mass-optional').hidden = !reassess;
       if (!bmiTyped) {
         var calc = AWGS.bmi(form.weight_kg.value, form.height_cm.value);
         form.bmi.value = calc === null ? '' : calc;
@@ -1044,12 +1056,12 @@
       var cur = update();
       // Required outcome measures: grip, SPPB and InBody BIA (6MWT is optional).
       var a0 = cur.a, missing = [];
-      if (a0.height_cm === null) missing.push(t('height'));
+      if (a0.height_cm === null && a0.visit_type === 'initial') missing.push(t('height'));
       if (a0.grip_kg === null) missing.push(t('grip'));
       if (a0.sppb === null) missing.push(t('sppb'));
       var biaMissing = ['weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg'].concat(SEGMENTS.map(function (s) { return s[0]; }))
         .some(function (k) { return a0[k] === null; }) || BALANCE_FIELDS.some(function (b) { return !a0[b[0]]; });
-      if (biaMissing) missing.push(t('biaShort'));
+      if (biaMissing && a0.visit_type === 'initial') missing.push(t('biaShort'));  // InBody optional on reassessment
       if (missing.length) {
         errEl.textContent = t('requiredMissing') + ' ' + missing.join(', ');
         errEl.hidden = false;
@@ -1105,7 +1117,7 @@
     main.innerHTML =
       '<a class="back-link no-print" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>' +
       '<div class="page-head"><div><h1>' + esc(t('assessment')) + ' · ' + esc(p.code) + (p.display_name ? ' · ' + esc(p.display_name) : '') + '</h1>' +
-        '<div class="muted small">' + fmtDate(a.assessed_on) + ' · ' + esc(sexLabel(sex)) + (age !== null ? ' · ' + age + ' ' + esc(t('years')) : '') + '</div></div>' +
+        '<div class="muted small">' + esc(t('visit_' + (a.visit_type || 'initial'))) + ' · ' + fmtDate(a.assessed_on) + ' · ' + esc(sexLabel(sex)) + (age !== null ? ' · ' + age + ' ' + esc(t('years')) : '') + '</div></div>' +
         '<div class="actions no-print"><button id="print-btn" class="btn btn-ghost" type="button">' + esc(t('print')) + '</button>' +
         '<button id="delete-assessment" class="btn btn-danger" type="button">' + esc(t('del')) + '</button></div></div>' +
       (a.criteria === 'AWGS2019' ? '<p class="notice small">' + esc(t('criteria2019Note')) + '</p>' : '') +
@@ -1292,12 +1304,12 @@
       var rows = [];
       patients.forEach(function (p) {
         p.history.slice().reverse().forEach(function (a) {
-          rows.push(patientCols(p).concat([a.assessed_on, patientAge(p, a.assessed_on), AWGS.sarcFTotal(a)],
+          rows.push(patientCols(p).concat([a.assessed_on, t('visit_' + (a.visit_type || 'initial')), patientAge(p, a.assessed_on), AWGS.sarcFTotal(a)],
             fields.map(function (f) { return a[f]; }), [a.criteria, t('results')[a.result] || a.result]));
         });
       });
       downloadCsv('sarcopenia-assessments-' + now + '.csv',
-        patientHead.concat([t('assessedOn'), t('sumAgeAtAssessment'), 'SARC-F'], fields, ['criteria', t('liveResult')]), rows);
+        patientHead.concat([t('assessedOn'), t('visitType'), t('sumAgeAtAssessment'), 'SARC-F'], fields, ['criteria', t('liveResult')]), rows);
     });
   }
 

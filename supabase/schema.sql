@@ -282,6 +282,10 @@ alter table public.assessments add column if not exists balance_lower text check
 alter table public.assessments add column if not exists balance_upper_lower text check (balance_upper_lower in ('balanced', 'slightly', 'extremely'));
 alter table public.assessments add column if not exists sixmwt_m numeric(5, 1) check (sixmwt_m between 0 and 1500);
 
+-- Initial assessment (with SARC-F, InBody required) or reassessment (no SARC-F, InBody optional).
+alter table public.assessments add column if not exists visit_type text not null default 'initial'
+  check (visit_type in ('initial', 'reassessment'));
+
 alter table public.assessments drop constraint if exists assessments_result_check;
 alter table public.assessments add constraint assessments_result_check check (result in (
   'incomplete', 'not_applicable', 'case_negative', 'needs_assessment', 'no_sarcopenia', 'at_risk',

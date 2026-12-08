@@ -400,3 +400,7 @@ details summary { cursor: pointer; }
   .segctl label { flex: 1; }
   .segctl span { text-align: center; padding: 8px 4px; white-space: normal; }
 }
+
+/* Assessment sections are numbered by CSS so a hidden section (SARC-F on reassessment) is skipped */
+#assess-form { counter-reset: sec; }
+#assess-form .numbered legend::before { counter-increment: sec; content: counter(sec) ". "; }
