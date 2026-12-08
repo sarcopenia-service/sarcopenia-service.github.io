@@ -96,6 +96,12 @@ drop trigger if exists patients_touch on public.patients;
 create trigger patients_touch before update on public.patients
   for each row execute function public.touch_updated_at();
 
+-- API access: signed-in users only (anon gets nothing). Explicit so the schema works
+-- whether or not "Grant API access to new tables automatically" was ticked.
+revoke all on public.staff, public.patients, public.assessments from anon;
+grant select on public.staff to authenticated;
+grant select, insert, update, delete on public.patients, public.assessments to authenticated;
+
 -- Row level security: staff only ---------------------------------------------
 
 alter table public.patients enable row level security;
