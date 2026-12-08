@@ -1,0 +1,11 @@
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings (launch.json is shared)
+.claude/settings.local.json
+
+# Never commit server-side secrets
+.env
+*.service_role*

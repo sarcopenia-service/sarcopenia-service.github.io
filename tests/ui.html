@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sarcopenia Service (mock data)</title>
+<!-- UI test page: same as index.html but backed by tests/mock-supabase.js. Sign in with any email and password 'demo'. -->
+<meta name="description" content="Sarcopenia screening and follow-up for clinicians (AWGS 2019)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/patients">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 18c2-6 5-9 8-9s6 3 8 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="6" r="2.4" fill="currentColor"/></svg>
+    </span>
+    <span class="brand-name">Sarcopenia Service</span>
+  </a>
+  <div class="topbar-actions">
+    <span id="user-email" class="user-email"></span>
+    <button id="lang-btn" class="btn btn-ghost btn-sm" type="button"></button>
+    <button id="signout-btn" class="btn btn-ghost btn-sm" type="button" hidden></button>
+  </div>
+</header>
+<main id="main" class="container" aria-live="polite"></main>
+
+<script src="mock-supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>window.SARCOPENIA_CONFIG = { supabaseUrl: 'mock', supabaseAnonKey: 'mock' };</script>
+<script src="../js/i18n.js"></script>
+<script src="../js/awgs.js"></script>
+<script src="../js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AWGS tests</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; background: #fff; color: #111; }
+  .pass { color: #0a7a3d; } .fail { color: #b3261e; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>AWGS 2019 logic tests</h1>
+<p id="summary"></p>
+<ol id="out"></ol>
+<script src="../js/awgs.js"></script>
+<script>
+  var results = [];
+  function check(name, actual, expected) {
+    var ok = JSON.stringify(actual) === JSON.stringify(expected);
+    results.push({ name: name, ok: ok, actual: actual, expected: expected });
+  }
+  var sarcF = function (n) {
+    // Spread a SARC-F total across the five items (each 0-2).
+    var a = {}, left = n;
+    AWGS.SARC_F_ITEMS.forEach(function (k) { var v = Math.min(2, left); a[k] = v; left -= v; });
+    return a;
+  };
+  var merge = function () { return Object.assign.apply(null, [{}].concat([].slice.call(arguments))); };
+
+  // Case finding
+  check('empty form is incomplete', AWGS.evaluate('M', {}).result, 'incomplete');
+  check('calf 33.9 cm man is low', AWGS.evaluate('M', { calf_cm: 33.9 }).lowCalf, true);
+  check('calf 34 cm man is normal', AWGS.evaluate('M', { calf_cm: 34 }).lowCalf, false);
+  check('calf 33 cm woman is normal', AWGS.evaluate('F', { calf_cm: 33 }).lowCalf, false);
+  check('SARC-F 4 positive -> needs assessment', AWGS.evaluate('M', sarcF(4)).result, 'needs_assessment');
+  check('SARC-F 3 + normal calf -> case negative', AWGS.evaluate('M', merge(sarcF(3), { calf_cm: 36 })).result, 'case_negative');
+  check('SARC-CalF = SARC-F + 10 when calf low', AWGS.evaluate('F', merge(sarcF(1), { calf_cm: 30 })).sarcCalF, 11);
+  check('partial SARC-F gives null total', AWGS.sarcFTotal({ sarcf_strength: 1 }), null);
+
+  // Strength / performance without muscle mass
+  check('grip 27.9 man -> possible', AWGS.evaluate('M', { grip_kg: 27.9 }).result, 'possible');
+  check('grip 28 man -> no sarcopenia', AWGS.evaluate('M', { grip_kg: 28 }).result, 'no_sarcopenia');
+  check('grip 17.9 woman -> possible', AWGS.evaluate('F', { grip_kg: 17.9 }).result, 'possible');
+  check('chair stand 12 s -> low performance', AWGS.evaluate('F', { chair_stand_s: 12 }).lowPerformance, true);
+  check('gait 0.99 m/s -> low performance', AWGS.evaluate('F', { gait_speed_ms: 0.99 }).lowPerformance, true);
+  check('gait 1.0 m/s -> normal performance', AWGS.evaluate('F', { gait_speed_ms: 1.0 }).lowPerformance, false);
+  check('SPPB 9 -> low performance', AWGS.evaluate('M', { sppb: 9 }).lowPerformance, true);
+  check('SPPB 10 -> normal performance', AWGS.evaluate('M', { sppb: 10 }).lowPerformance, false);
+
+  // With muscle mass
+  check('DXA woman 5.3 low mass + weak -> sarcopenia',
+    AWGS.evaluate('F', { asm_method: 'DXA', asmi: 5.3, grip_kg: 15, gait_speed_ms: 1.1 }).result, 'sarcopenia');
+  check('BIA woman 5.6 low mass + weak + slow -> severe',
+    AWGS.evaluate('F', { asm_method: 'BIA', asmi: 5.6, grip_kg: 15, chair_stand_s: 14 }).result, 'severe');
+  check('BIA woman 5.7 normal mass -> no sarcopenia',
+    AWGS.evaluate('F', { asm_method: 'BIA', asmi: 5.7, grip_kg: 15 }).result, 'no_sarcopenia');
+  check('low mass but strong and fast -> low mass only',
+    AWGS.evaluate('M', { asm_method: 'DXA', asmi: 6.5, grip_kg: 35, gait_speed_ms: 1.2 }).result, 'low_mass_only');
+  check('low mass, no function tests -> incomplete',
+    AWGS.evaluate('M', { asm_method: 'DXA', asmi: 6.5 }).result, 'incomplete');
+  check('ASMI without method is ignored', AWGS.evaluate('M', { asmi: 6.5, grip_kg: 20 }).result, 'possible');
+
+  // Helpers
+  check('BMI 60 kg / 160 cm', AWGS.bmi(60, 160), 23.4);
+  check('age before birthday', AWGS.ageOn('1950-06-15', '2026-06-14'), 75);
+  check('age on birthday', AWGS.ageOn('1950-06-15', '2026-06-15'), 76);
+
+  var out = document.getElementById('out'), failed = 0;
+  results.forEach(function (r) {
+    var li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = (r.ok ? 'PASS ' : 'FAIL ') + r.name +
+      (r.ok ? '' : ' (expected ' + JSON.stringify(r.expected) + ', got ' + JSON.stringify(r.actual) + ')');
+    out.appendChild(li);
+    if (!r.ok) failed++;
+  });
+  document.getElementById('summary').textContent =
+    (results.length - failed) + ' / ' + results.length + ' passed';
+  document.title = failed ? 'AWGS tests: FAIL' : 'AWGS tests: PASS';
+</script>
+</body>
+</html>
