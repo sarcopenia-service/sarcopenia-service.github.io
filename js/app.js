@@ -6,8 +6,9 @@
 //   #/patient/<id>/assess      new assessment
 //   #/assessment/<id>          assessment report
 //   #/account                  change own password
-//   #/staff                    approve and manage staff (admins only)
-//   #/physicians               PM&R physician list (admins only)
+//   #/admin                    data summary (admins only)
+//   #/admin/staff              approve and manage staff (admins only)
+//   #/admin/physicians         PM&R physician list (admins only)
 (function () {
   'use strict';
 
@@ -54,7 +55,7 @@
 
   function tone(result) {
     if (result === 'no_sarcopenia' || result === 'case_negative') return 'ok';
-    if (result === 'possible' || result === 'needs_assessment' || result === 'low_mass_only') return 'warn';
+    if (['possible', 'needs_assessment', 'low_mass_only', 'low_strength_only', 'at_risk'].indexOf(result) !== -1) return 'warn';
     if (result === 'sarcopenia' || result === 'severe') return 'bad';
     return '';
   }
@@ -114,8 +115,7 @@
     }
     nav.innerHTML =
       link('#/patients', 'patients', esc(t('patients'))) +
-      (isAdmin() ? link('#/staff', 'staff', esc(t('staffNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) +
-        link('#/physicians', 'physicians', esc(t('physiciansNav'))) : '') +
+      (isAdmin() ? link('#/admin', 'admin', esc(t('adminNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) : '') +
       link('#/account', 'account', esc(t('account')));
   }
 
@@ -156,9 +156,12 @@
 
       var parts = location.hash.replace(/^#\/?/, '').split('/');
       if (parts[0] === 'account') return viewAccount();
-      if (parts[0] === 'staff' || parts[0] === 'physicians') {
+      if (parts[0] === 'staff' || parts[0] === 'physicians') return go('#/admin/' + parts[0]);  // old links
+      if (parts[0] === 'admin') {
         if (!isAdmin()) return go('#/patients');
-        return parts[0] === 'staff' ? await viewStaff(seq) : await viewPhysicians(seq);
+        if (parts[1] === 'staff') return await viewStaff(seq);
+        if (parts[1] === 'physicians') return await viewPhysicians(seq);
+        return await viewAdminSummary(seq);
       }
       if (parts[0] === '' || parts[0] === 'patients') {
         if (parts[1] === 'new') return await viewPatientForm(seq, null);
@@ -601,7 +604,7 @@
     if (stale(seq)) return;
 
     main.innerHTML =
-      '<h1>' + esc(t('physiciansTitle')) + '</h1>' +
+      adminTabs('physicians') +
       '<form id="doctor-form" class="card toolbar" novalidate>' +
         '<input id="doctor-name" name="name" required maxlength="120" placeholder="' + esc(t('physicianNamePh')) + '" aria-label="' + esc(t('physician')) + '" style="flex:1;min-width:200px">' +
         '<button class="btn" type="submit">+ ' + esc(t('addPhysician')) + '</button>' +
@@ -983,6 +986,207 @@
     });
   }
 
+  // Views: admin summary -----------------------------------------------------
+
+  function adminTabs(active) {
+    var tab = function (key, href, label) {
+      return '<a class="tab" href="' + href + '"' + (key === active ? ' aria-current="page"' : '') + '>' + label + '</a>';
+    };
+    return '<h1>' + esc(t('adminNav')) + '</h1><nav class="tabs" aria-label="' + esc(t('adminNav')) + '">' +
+      tab('summary', '#/admin', esc(t('tabSummary'))) +
+      tab('staff', '#/admin/staff', esc(t('staffNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) +
+      tab('physicians', '#/admin/physicians', esc(t('physiciansNav'))) +
+      '</nav>';
+  }
+
+  // Order of results in the breakdown: most serious first.
+  var RESULT_ORDER = ['sarcopenia', 'possible', 'low_strength_only', 'low_mass_only', 'at_risk',
+    'needs_assessment', 'no_sarcopenia', 'case_negative', 'incomplete', 'not_applicable', 'severe'];
+
+  // Days after the latest assessment before a recheck is due (AWGS 2025: function every
+  // 8-12 weeks once low grip is found; grip yearly when only at risk).
+  var FOLLOW_UP_DAYS = { sarcopenia: 84, possible: 84, low_strength_only: 84, at_risk: 365 };
+
+  function daysBetween(fromIso, toIso) {
+    return Math.round((new Date(toIso + 'T00:00:00') - new Date(fromIso + 'T00:00:00')) / 86400000);
+  }
+
+  function downloadCsv(filename, header, rows) {
+    var cell = function (v) {
+      var s = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var text = '﻿' + [header].concat(rows).map(function (r) { return r.map(cell).join(','); }).join('\r\n');
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  async function viewAdminSummary(seq) {
+    showLoading();
+    var results = await Promise.all([
+      sb.from('patients').select('*'),
+      sb.from('assessments').select('*'),
+      loadPhysicians(),
+      sb.from('staff').select('user_id, status')
+    ]);
+    if (stale(seq)) return;
+    [0, 1, 3].forEach(function (i) { if (results[i].error) throw results[i].error; });
+    var patients = results[0].data, assessments = results[1].data, docs = results[2];
+    pendingCount = results[3].data.filter(function (s) { return s.status === 'pending'; }).length;
+    updateHeader();
+
+    var byPatient = {};
+    assessments.forEach(function (a) { (byPatient[a.patient_id] = byPatient[a.patient_id] || []).push(a); });
+    patients.forEach(function (p) {
+      p.history = (byPatient[p.id] || []).sort(latestFirst);
+      p.latest = p.history[0] || null;
+      p.doctor = physicianName(docs, p) || t('noPhysician');
+    });
+    var assessed = patients.filter(function (p) { return p.latest; });
+    var now = today(), thisMonth = now.slice(0, 7);
+
+    // Latest result per patient
+    var dist = {};
+    assessed.forEach(function (p) { dist[p.latest.result] = (dist[p.latest.result] || 0) + 1; });
+    var distRows = RESULT_ORDER.filter(function (r) { return dist[r]; });
+    var distMax = Math.max.apply(null, [1].concat(distRows.map(function (r) { return dist[r]; })));
+
+    // Assessments per month, last 12 months
+    var months = [];
+    var d0 = new Date(now + 'T00:00:00');
+    for (var i = 11; i >= 0; i--) {
+      var d = new Date(d0.getFullYear(), d0.getMonth() - i, 1);
+      months.push({ key: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), date: d, n: 0 });
+    }
+    assessments.forEach(function (a) {
+      var m = months.filter(function (x) { return x.key === a.assessed_on.slice(0, 7); })[0];
+      if (m) m.n++;
+    });
+    var monthMax = Math.max.apply(null, [1].concat(months.map(function (m) { return m.n; })));
+
+    // By physician
+    var byDoctor = {};
+    patients.forEach(function (p) {
+      var row = byDoctor[p.doctor] = byDoctor[p.doctor] || { name: p.doctor, patients: 0, sarcopenia: 0, possible: 0, last: null };
+      row.patients++;
+      if (p.latest && p.latest.result === 'sarcopenia') row.sarcopenia++;
+      if (p.latest && p.latest.result === 'possible') row.possible++;
+      if (p.latest && (!row.last || p.latest.assessed_on > row.last)) row.last = p.latest.assessed_on;
+    });
+    var doctorRows = Object.keys(byDoctor).map(function (k) { return byDoctor[k]; })
+      .sort(function (a, b) { return b.patients - a.patients || a.name.localeCompare(b.name, 'th'); });
+
+    // Overdue follow-ups
+    var due = assessed.filter(function (p) { return FOLLOW_UP_DAYS[p.latest.result]; }).map(function (p) {
+      return { p: p, overdue: daysBetween(p.latest.assessed_on, now) - FOLLOW_UP_DAYS[p.latest.result] };
+    }).filter(function (x) { return x.overdue > 0; }).sort(function (a, b) { return b.overdue - a.overdue; });
+
+    var tile = function (value, label, cls) {
+      return '<div class="tile' + (cls ? ' ' + cls : '') + '"><div class="tile-num">' + value + '</div><div class="tile-label">' + esc(label) + '</div></div>';
+    };
+    var monthLabel = function (m) {
+      return m.date.toLocaleDateString(I18N.lang === 'th' ? 'th-TH' : 'en-GB', { month: 'short' });
+    };
+
+    main.innerHTML = adminTabs('summary') +
+      '<div class="tiles">' +
+        tile(patients.length, t('sumPatients')) +
+        tile(assessed.length, t('sumAssessed')) +
+        tile(assessments.filter(function (a) { return a.assessed_on.slice(0, 7) === thisMonth; }).length, t('sumThisMonth')) +
+        tile(dist.sarcopenia || 0, t('results').sarcopenia, 'bad') +
+        tile(due.length, t('sumDue'), due.length ? 'warn' : '') +
+        tile(pendingCount, t('sumPending'), pendingCount ? 'warn' : '') +
+      '</div>' +
+
+      '<div class="charts">' +
+        '<div class="card"><h2>' + esc(t('sumLatestResult')) + '</h2>' +
+          '<p class="muted small" style="margin:-4px 0 10px">' + esc(t('sumLatestHint').replace('{n}', assessed.length)) + '</p>' +
+          (distRows.length ? '<ul class="hbars">' + distRows.map(function (r) {
+            var pct = Math.round(dist[r] / assessed.length * 100);
+            return '<li title="' + esc(t('results')[r] + ': ' + dist[r] + ' (' + pct + '%)') + '">' +
+              '<span class="hbar-label">' + esc(t('results')[r]) + '</span>' +
+              '<span class="hbar-track"><span class="hbar-fill ' + tone(r) + '" style="width:' + Math.max(2, dist[r] / distMax * 100) + '%"></span></span>' +
+              '<span class="hbar-value">' + dist[r] + ' <span class="muted">(' + pct + '%)</span></span></li>';
+          }).join('') + '</ul>' : '<p class="muted">' + esc(t('noAssessments')) + '</p>') +
+        '</div>' +
+        '<div class="card"><h2>' + esc(t('sumPerMonth')) + '</h2>' +
+          '<p class="muted small" style="margin:-4px 0 10px">' + esc(t('sumPerMonthHint')) + '</p>' +
+          '<div class="vbars" role="img" aria-label="' + esc(months.map(function (m) { return monthLabel(m) + ' ' + m.n; }).join(', ')) + '">' +
+          months.map(function (m) {
+            return '<div class="vbar" title="' + esc(monthLabel(m) + ' ' + m.date.getFullYear() + ': ' + m.n) + '">' +
+              '<span class="vbar-value">' + (m.n || '') + '</span>' +
+              '<span class="vbar-col"><span class="vbar-fill" style="height:' + (m.n ? Math.max(4, m.n / monthMax * 100) : 0) + '%"></span></span>' +
+              '<span class="vbar-label">' + esc(monthLabel(m)) + '</span></div>';
+          }).join('') + '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card"><div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">' + esc(t('sumDueTitle')) + '</h2></div>' +
+        '<p class="muted small" style="margin:0 0 10px">' + esc(t('sumDueHint')) + '</p>' +
+        (due.length ? '<div class="table-wrap"><table><thead><tr><th>HN</th><th>' + esc(t('fullName')) + '</th>' +
+          '<th class="hide-sm">' + esc(t('physician')) + '</th><th>' + esc(t('liveResult')) + '</th>' +
+          '<th class="hide-sm">' + esc(t('lastAssessment')) + '</th><th class="num">' + esc(t('sumOverdue')) + '</th></tr></thead><tbody>' +
+          due.map(function (x) {
+            return '<tr><td><a href="#/patient/' + esc(x.p.id) + '">' + esc(x.p.code) + '</a></td><td>' + dash(x.p.display_name) + '</td>' +
+              '<td class="hide-sm">' + esc(x.p.doctor) + '</td><td>' + badge(x.p.latest.result) + '</td>' +
+              '<td class="hide-sm nowrap">' + fmtDate(x.p.latest.assessed_on) + '</td>' +
+              '<td class="num">' + x.overdue + ' ' + esc(t('days')) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<p class="muted">' + esc(t('sumNoneDue')) + '</p>') +
+      '</div>' +
+
+      '<div class="card"><h2>' + esc(t('sumByPhysician')) + '</h2>' +
+        (doctorRows.length ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('physician')) + '</th>' +
+          '<th class="num">' + esc(t('sumPatients')) + '</th><th class="num">Sarcopenia</th><th class="num">Possible</th>' +
+          '<th class="hide-sm">' + esc(t('lastAssessment')) + '</th></tr></thead><tbody>' +
+          doctorRows.map(function (r) {
+            return '<tr><td>' + esc(r.name) + '</td><td class="num">' + r.patients + '</td>' +
+              '<td class="num">' + r.sarcopenia + '</td><td class="num">' + r.possible + '</td>' +
+              '<td class="hide-sm nowrap">' + fmtDate(r.last) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<p class="muted">' + esc(t('noPatients')) + '</p>') +
+      '</div>' +
+
+      '<div class="card"><h2>' + esc(t('sumExport')) + '</h2>' +
+        '<p class="muted small" style="margin:0 0 10px">' + esc(t('sumExportHint')) + '</p>' +
+        '<div class="form-actions">' +
+          '<button id="export-patients" class="btn" type="button">' + esc(t('exportPatients')) + '</button>' +
+          '<button id="export-assessments" class="btn btn-ghost" type="button">' + esc(t('exportAssessments')) + '</button>' +
+        '</div></div>';
+
+    var patientCols = function (p) {
+      return [p.code, p.first_name, p.last_name, patientAge(p), sexLabel(p.sex), p.doctor, p.nationality, p.diagnosis];
+    };
+    var patientHead = ['HN', t('firstName'), t('lastName'), t('age'), t('sex'), t('physician'), t('nationality'), t('diagnosis')];
+
+    document.getElementById('export-patients').addEventListener('click', function () {
+      downloadCsv('sarcopenia-patients-' + now + '.csv',
+        patientHead.concat([t('lastAssessment'), t('liveResult'), t('sumTimesAssessed')]),
+        patients.map(function (p) {
+          return patientCols(p).concat([p.latest ? p.latest.assessed_on : '', p.latest ? t('results')[p.latest.result] : '', p.history.length]);
+        }));
+    });
+    document.getElementById('export-assessments').addEventListener('click', function () {
+      var fields = ['weight_kg', 'height_cm', 'calf_cm', 'finger_ring_gap', 'grip_kg', 'asm_method', 'asm_kg', 'asmi',
+        'chair_stand_s', 'gait_speed_ms', 'sppb'];
+      var rows = [];
+      patients.forEach(function (p) {
+        p.history.slice().reverse().forEach(function (a) {
+          rows.push(patientCols(p).concat([a.assessed_on, patientAge(p, a.assessed_on), AWGS.sarcFTotal(a)],
+            fields.map(function (f) { return a[f]; }), [a.criteria, t('results')[a.result] || a.result]));
+        });
+      });
+      downloadCsv('sarcopenia-assessments-' + now + '.csv',
+        patientHead.concat([t('assessedOn'), t('sumAgeAtAssessment'), 'SARC-F'], fields, ['criteria', t('liveResult')]), rows);
+    });
+  }
+
   // Views: staff admin -------------------------------------------------------
 
   var staffFilter = null;  // remembered between re-renders; null = pick a sensible default
@@ -1007,7 +1211,7 @@
 
     var filters = ['pending', 'approved', 'suspended', 'rejected', 'all'];
     main.innerHTML =
-      '<h1>' + esc(t('staffTitle')) + '</h1>' +
+      adminTabs('staff') +
       '<div class="card">' +
         '<div class="chips" role="tablist">' + filters.map(function (f) {
           var label = f === 'all' ? t('filterAll') : t('statuses')[f];
