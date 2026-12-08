@@ -726,7 +726,6 @@
     }
 
     box.innerHTML = '<h2>' + esc(t('outTitle')) + '</h2>' +
-      '<p class="muted small" style="margin:-4px 0 10px">' + esc(t('outPickHint')) + '</p>' +
       '<div class="toolbar" style="justify-content:flex-start">' +
         '<button type="button" class="btn btn-sm btn-ghost" data-pick="all">' + esc(t('pickAll')) + '</button>' +
         '<button type="button" class="btn btn-sm btn-ghost" data-pick="ends">' + esc(t('pickFirstLast')) + '</button>' +

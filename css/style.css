@@ -420,3 +420,8 @@ details summary { cursor: pointer; }
 .sarcf-row { flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 0; }
 .sarcf-row .segctl { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
 .sarcf-row .segctl span { text-align: center; padding: 10px 6px; white-space: normal; }
+
+/* Cut-off line draws over the bars; value labels stay readable above it */
+.obar-cut { z-index: 2; }
+.obar-value { z-index: 3; }
+.out-chart { padding-bottom: 28px; }
