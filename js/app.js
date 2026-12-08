@@ -952,7 +952,7 @@
               '<div class="form-grid">' +
                 ['sppb_side_by_side', 'sppb_semi_tandem'].map(function (k) {
                   return '<div class="field"><label for="f-' + k + '">' + esc(t(k === 'sppb_side_by_side' ? 'sppbSide' : 'sppbSemi')) + '</label>' +
-                    '<select id="f-' + k + '" name="' + k + '"><option value="">' + esc(t('notDone')) + '</option>' +
+                    '<select id="f-' + k + '" name="' + k + '"><option value="">' + esc(t('choose')) + '</option>' +
                     '<option value="1">' + esc(t('held10')) + '</option><option value="0">' + esc(t('notHeld10')) + '</option></select></div>';
                 }).join('') +
                 numberField('sppb_tandem_s', t('sppbTandem'), { step: '0.01', min: 0, max: 10 }) +
