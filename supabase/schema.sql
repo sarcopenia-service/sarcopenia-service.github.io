@@ -369,6 +369,7 @@ create table if not exists private.settings (
   key   text primary key,
   value text not null
 );
+alter table private.settings enable row level security;  -- no policies: only the trigger function (owner) reads it
 revoke all on private.settings from public, anon, authenticated;
 
 create or replace function private.sheets_sync()
