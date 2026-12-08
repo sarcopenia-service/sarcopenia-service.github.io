@@ -1049,7 +1049,7 @@
       p.doctor = physicianName(docs, p) || t('noPhysician');
     });
     var assessed = patients.filter(function (p) { return p.latest; });
-    var now = today(), thisMonth = now.slice(0, 7);
+    var now = today();
 
     // Latest result per patient
     var dist = {};
@@ -1087,6 +1087,64 @@
       return { p: p, overdue: daysBetween(p.latest.assessed_on, now) - FOLLOW_UP_DAYS[p.latest.result] };
     }).filter(function (x) { return x.overdue > 0; }).sort(function (a, b) { return b.overdue - a.overdue; });
 
+    // Outcomes: first vs latest value for patients assessed at least twice. Physical
+    // performance uses the meaningful-change values from AWGS 2025 material; the AWGS
+    // result is compared by severity. Grip has no published MCID, so only its mean change is shown.
+    var MC = AWGS.MEANINGFUL_CHANGE;
+    var followed = patients.filter(function (p) { return p.history.length >= 2; });
+    var outcomeMeasures = [
+      { key: 'chair_stand_s', label: t('chairStand'), mcid: MC.chairStand, sign: -1, unit: t('secShort'), digits: 1 },
+      { key: 'gait_speed_ms', label: t('gaitSpeed'), mcid: MC.gaitSpeed, sign: 1, unit: 'm/s', digits: 2 },
+      { key: 'sppb', label: t('sppb'), mcid: MC.sppb, sign: 1, unit: t('pointsShort'), digits: 1 },
+      { key: 'grip_kg', label: t('grip'), mcid: null, sign: 1, unit: t('kg'), digits: 1 }
+    ];
+    var outcomes = outcomeMeasures.map(function (m) {
+      var o = { m: m, better: 0, same: 0, worse: 0, n: 0, sum: 0 };
+      followed.forEach(function (p) {
+        var vals = p.history.filter(function (a) { return a[m.key] !== null && a[m.key] !== undefined; });
+        if (vals.length < 2) return;
+        var change = Number(vals[0][m.key]) - Number(vals[vals.length - 1][m.key]);  // latest - first
+        var gain = change * m.sign;
+        o.n++;
+        o.sum += change;
+        if (m.mcid === null) return;
+        if (gain >= m.mcid - 1e-9) o.better++;
+        else if (gain <= -m.mcid + 1e-9) o.worse++;
+        else o.same++;
+      });
+      return o;
+    });
+    var SEVERITY = { sarcopenia: 4, severe: 4, possible: 3, low_strength_only: 3, low_mass_only: 2, at_risk: 2, no_sarcopenia: 1, case_negative: 1 };
+    var dx = { better: 0, same: 0, worse: 0, n: 0 };
+    followed.forEach(function (p) {
+      var ranked = p.history.filter(function (a) { return SEVERITY[a.result]; });
+      if (ranked.length < 2) return;
+      var first = SEVERITY[ranked[ranked.length - 1].result], last = SEVERITY[ranked[0].result];
+      dx.n++;
+      if (last < first) dx.better++; else if (last > first) dx.worse++; else dx.same++;
+    });
+
+    function outcomeRow(label, note, o, mean) {
+      var bar = o.n && (o.better + o.same + o.worse)
+        ? '<span class="stack">' + [['better', 'ok'], ['same', 'neutral'], ['worse', 'bad']].map(function (k) {
+            return o[k[0]] ? '<span class="stack-seg ' + k[1] + '" style="flex:' + o[k[0]] + '" title="' + esc(t('out_' + k[0]) + ': ' + o[k[0]]) + '"></span>' : '';
+          }).join('') + '</span>'
+        : '';
+      var counts = o.n
+        ? (o.better + o.same + o.worse
+            ? esc(t('out_better')) + ' ' + o.better + ' · ' + esc(t('out_same')) + ' ' + o.same + ' · ' + esc(t('out_worse')) + ' ' + o.worse
+            : '') + (mean ? (o.better + o.same + o.worse ? ' · ' : '') + esc(mean) : '') + ' <span class="muted">(' + o.n + ' ' + esc(t('people')) + ')</span>'
+        : '<span class="muted">' + esc(t('outNoData')) + '</span>';
+      return '<li><div class="out-head"><span class="out-label">' + esc(label) + '</span>' +
+        (note ? '<span class="muted small">' + esc(note) + '</span>' : '') + '</div>' + bar +
+        '<div class="small out-counts">' + counts + '</div></li>';
+    }
+    var meanText = function (o) {
+      if (!o.n) return '';
+      var v = o.sum / o.n;
+      return t('outMean') + ' ' + (v > 0 ? '+' : '') + v.toFixed(o.m.digits) + ' ' + o.m.unit;
+    };
+
     var tile = function (value, label, cls) {
       return '<div class="tile' + (cls ? ' ' + cls : '') + '"><div class="tile-num">' + value + '</div><div class="tile-label">' + esc(label) + '</div></div>';
     };
@@ -1095,14 +1153,20 @@
     };
 
     main.innerHTML = adminTabs('summary') +
-      '<div class="tiles">' +
-        tile(patients.length, t('sumPatients')) +
-        tile(assessed.length, t('sumAssessed')) +
-        tile(assessments.filter(function (a) { return a.assessed_on.slice(0, 7) === thisMonth; }).length, t('sumThisMonth')) +
-        tile(dist.sarcopenia || 0, t('results').sarcopenia, 'bad') +
-        tile(due.length, t('sumDue'), due.length ? 'warn' : '') +
-        tile(pendingCount, t('sumPending'), pendingCount ? 'warn' : '') +
-      '</div>' +
+      '<div class="tiles">' + tile(patients.length, t('sumPatients')) + '</div>' +
+
+      '<div class="card"><h2>' + esc(t('outTitle')) + '</h2>' +
+        '<p class="muted small" style="margin:-4px 0 8px">' + esc(t('outHint').replace('{n}', followed.length)) + '</p>' +
+        '<div class="legend small">' + [['better', 'ok'], ['same', 'neutral'], ['worse', 'bad']].map(function (k) {
+          return '<span><i class="swatch ' + k[1] + '"></i>' + esc(t('out_' + k[0])) + '</span>';
+        }).join('') + '</div>' +
+        '<ul class="outcomes">' +
+          outcomeRow(t('outDiagnosis'), t('outDiagnosisNote'), dx, '') +
+          outcomes.map(function (o) {
+            var note = o.m.mcid === null ? t('outNoMcid') : 'MCID ' + o.m.mcid + ' ' + o.m.unit;
+            return outcomeRow(o.m.label, note, o, meanText(o));
+          }).join('') +
+        '</ul></div>' +
 
       '<div class="charts">' +
         '<div class="card"><h2>' + esc(t('sumLatestResult')) + '</h2>' +

@@ -255,7 +255,7 @@ tr.clickable:hover td { background: var(--surface-2); }
 .tab[aria-current="page"] { color: var(--accent); border-bottom-color: var(--brand-red); font-weight: 600; }
 
 /* Summary tiles */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
 .tile-num { font-size: 1.9rem; font-weight: 700; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
 .tile-label { color: var(--muted); font-size: .85rem; margin-top: 4px; }
@@ -272,6 +272,25 @@ tr.clickable:hover td { background: var(--surface-2); }
 .hbar-fill.warn { background: var(--warn); }
 .hbar-fill.bad { background: var(--bad); }
 .hbar-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Outcome summary: stacked improved / stable / worse */
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 6px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--neutral-soft); }
+.swatch.ok, .stack-seg.ok { background: var(--ok); }
+.swatch.bad, .stack-seg.bad { background: var(--bad); }
+.swatch.neutral, .stack-seg.neutral { background: var(--muted); opacity: .45; }
+.outcomes { list-style: none; margin: 0; padding: 0; }
+.outcomes li { padding: 10px 0; border-top: 1px solid var(--border); }
+.outcomes li:first-child { border-top: 0; }
+.out-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.out-label { font-weight: 600; }
+.stack { display: flex; gap: 2px; height: 12px; margin-bottom: 6px; }
+.stack-seg { display: block; height: 100%; min-width: 4px; }
+.stack-seg:first-child { border-radius: 4px 0 0 4px; }
+.stack-seg:last-child { border-radius: 0 4px 4px 0; }
+.stack-seg:only-child { border-radius: 4px; }
+.out-counts { font-variant-numeric: tabular-nums; }
 
 /* Vertical bars (assessments per month) */
 .vbars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 180px; align-items: end; }
