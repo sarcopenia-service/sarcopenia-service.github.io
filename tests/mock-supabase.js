@@ -13,6 +13,11 @@
   var db = {
     patients: [],
     assessments: [],
+    physicians: [
+      { id: 'doc-1', name: 'นพ.ประวิทย์ จำรูญธเนศกุล', active: true, created_at: '2026-12-01T00:00:00Z' },
+      { id: 'doc-2', name: 'พญ.ศิดิภา โชติชัยสถิตย์', active: true, created_at: '2026-12-01T00:00:00Z' },
+      { id: 'doc-3', name: 'นพ.พิพัฒน์ ชุมเกษียร', active: false, created_at: '2026-12-01T00:00:00Z' }
+    ],
     staff: [
       { user_id: 'user-admin', email: 'admin@example.test', display_name: 'Admin One', status: 'approved', role: 'admin', created_at: '2026-12-01T08:00:00Z' },
       { user_id: 'user-staff', email: 'staff@example.test', display_name: 'Somchai PT', status: 'approved', role: 'staff', created_at: '2026-12-02T08:00:00Z' },
@@ -51,7 +56,8 @@
       if (this.table === 'patients' && rows.some(function (r) { return r.code === self.payload.code; })) {
         return { data: null, error: { code: '23505', message: 'duplicate key value' } };
       }
-      var row = Object.assign({ id: uuid(), created_at: new Date(Date.now() + seq).toISOString() }, clone(this.payload));
+      var row = Object.assign({ id: uuid(), created_at: new Date(Date.now() + seq).toISOString() },
+        this.table === 'physicians' ? { active: true } : {}, clone(this.payload));
       rows.push(row);
       out = [row];
     } else if (this.op === 'update') {

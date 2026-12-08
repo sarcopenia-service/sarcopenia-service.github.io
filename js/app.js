@@ -7,6 +7,7 @@
 //   #/assessment/<id>          assessment report
 //   #/account                  change own password
 //   #/staff                    approve and manage staff (admins only)
+//   #/physicians               PM&R physician list (admins only)
 (function () {
   'use strict';
 
@@ -113,7 +114,8 @@
     }
     nav.innerHTML =
       link('#/patients', 'patients', esc(t('patients'))) +
-      (isAdmin() ? link('#/staff', 'staff', esc(t('staffNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) : '') +
+      (isAdmin() ? link('#/staff', 'staff', esc(t('staffNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) +
+        link('#/physicians', 'physicians', esc(t('physiciansNav'))) : '') +
       link('#/account', 'account', esc(t('account')));
   }
 
@@ -154,9 +156,9 @@
 
       var parts = location.hash.replace(/^#\/?/, '').split('/');
       if (parts[0] === 'account') return viewAccount();
-      if (parts[0] === 'staff') {
+      if (parts[0] === 'staff' || parts[0] === 'physicians') {
         if (!isAdmin()) return go('#/patients');
-        return await viewStaff(seq);
+        return parts[0] === 'staff' ? await viewStaff(seq) : await viewPhysicians(seq);
       }
       if (parts[0] === '' || parts[0] === 'patients') {
         if (parts[1] === 'new') return await viewPatientForm(seq, null);
@@ -319,15 +321,40 @@
 
   // Views: patients ----------------------------------------------------------
 
+  // Age on a date: from the entered age plus whole years since it was recorded
+  // (or from birth_date on older records).
+  function patientAge(p, onDate) {
+    if (p.birth_date) return AWGS.ageOn(p.birth_date, onDate);
+    if (p.age_years === null || p.age_years === undefined) return null;
+    var since = AWGS.ageOn(p.age_recorded_on || (p.created_at || '').slice(0, 10) || today(), onDate);
+    return p.age_years + (since || 0);
+  }
+
+  // id -> physician row, for showing names next to patients.
+  async function loadPhysicians() {
+    var res = await sb.from('physicians').select('*').order('name');
+    if (res.error) throw res.error;
+    var byId = {};
+    res.data.forEach(function (d) { byId[d.id] = d; });
+    return { list: res.data, byId: byId };
+  }
+
+  function physicianName(docs, id) { return id && docs.byId[id] ? docs.byId[id].name : null; }
+
   async function viewPatients(seq) {
     showLoading();
-    var res = await sb.from('patients')
-      .select('id, code, display_name, sex, birth_date, created_at, assessments(assessed_on, result, created_at)')
-      .order('created_at', { ascending: false });
+    var results = await Promise.all([
+      sb.from('patients')
+        .select('id, code, display_name, sex, birth_date, age_years, age_recorded_on, physician_id, created_at, assessments(assessed_on, result, created_at)')
+        .order('created_at', { ascending: false }),
+      loadPhysicians()
+    ]);
     if (stale(seq)) return;
+    var res = results[0], docs = results[1];
     if (res.error) throw res.error;
     var patients = res.data.map(function (p) {
       p.latest = p.assessments.slice().sort(latestFirst)[0] || null;
+      p.doctor = physicianName(docs, p.physician_id);
       return p;
     });
 
@@ -337,8 +364,9 @@
       '<div class="card">' +
         '<input id="patient-search" class="search" type="search" placeholder="' + esc(t('searchPatients')) + '" aria-label="' + esc(t('searchPatients')) + '">' +
         '<div class="table-wrap" style="margin-top:12px"><table>' +
-          '<thead><tr><th>' + esc(t('code')) + '</th><th>' + esc(t('displayName')) + '</th>' +
+          '<thead><tr><th>' + esc(t('code')) + '</th><th>' + esc(t('fullName')) + '</th>' +
           '<th class="hide-sm">' + esc(t('sex')) + '</th><th class="num hide-sm">' + esc(t('age')) + '</th>' +
+          '<th class="hide-sm">' + esc(t('physician')) + '</th>' +
           '<th>' + esc(t('lastAssessment')) + '</th></tr></thead>' +
           '<tbody id="patient-rows"></tbody></table></div>' +
       '</div>';
@@ -347,19 +375,19 @@
     function paint(q) {
       q = q.trim().toLowerCase();
       var list = patients.filter(function (p) {
-        return !q || p.code.toLowerCase().indexOf(q) !== -1 || (p.display_name || '').toLowerCase().indexOf(q) !== -1;
+        return !q || [p.code, p.display_name, p.doctor].some(function (v) { return (v || '').toLowerCase().indexOf(q) !== -1; });
       });
       if (!list.length) {
-        rows.innerHTML = '<tr><td colspan="5" class="muted center">' + esc(patients.length ? t('notFound') : t('noPatients')) + '</td></tr>';
+        rows.innerHTML = '<tr><td colspan="6" class="muted center">' + esc(patients.length ? t('notFound') : t('noPatients')) + '</td></tr>';
         return;
       }
       rows.innerHTML = list.map(function (p) {
-        var age = AWGS.ageOn(p.birth_date);
         return '<tr class="clickable" data-id="' + esc(p.id) + '">' +
           '<td><a href="#/patient/' + esc(p.id) + '">' + esc(p.code) + '</a></td>' +
           '<td>' + dash(p.display_name) + '</td>' +
           '<td class="hide-sm">' + esc(sexLabel(p.sex)) + '</td>' +
-          '<td class="num hide-sm">' + dash(age) + '</td>' +
+          '<td class="num hide-sm">' + dash(patientAge(p)) + '</td>' +
+          '<td class="hide-sm">' + dash(p.doctor) + '</td>' +
           '<td>' + (p.latest ? badge(p.latest.result) + ' <span class="muted small">' + fmtDate(p.latest.assessed_on) + '</span>'
                              : '<span class="muted small">' + esc(t('neverAssessed')) + '</span>') + '</td>' +
           '</tr>';
@@ -374,39 +402,55 @@
   }
 
   async function viewPatientForm(seq, id) {
-    var p = { code: '', display_name: '', sex: '', birth_date: '', phone: '', notes: '' };
-    if (id) {
-      showLoading();
-      var res = await sb.from('patients').select('*').eq('id', id).maybeSingle();
-      if (stale(seq)) return;
-      if (res.error) throw res.error;
-      if (!res.data) return showError(t('notFound'));
-      p = res.data;
-    }
+    showLoading();
+    var results = await Promise.all([
+      id ? sb.from('patients').select('*').eq('id', id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      loadPhysicians(),
+      sb.from('patients').select('nationality')
+    ]);
+    if (stale(seq)) return;
+    if (results[0].error) throw results[0].error;
+    if (id && !results[0].data) return showError(t('notFound'));
+    var p = results[0].data || { code: '', display_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null };
+    var docs = results[1];
+    var currentAge = id ? patientAge(p) : null;
+    // Nationalities already used, offered as suggestions.
+    var nationalities = [t('thai')];
+    (results[2].data || []).forEach(function (r) {
+      if (r.nationality && nationalities.indexOf(r.nationality) === -1) nationalities.push(r.nationality);
+    });
+    // Active doctors, plus this patient's doctor even if since hidden.
+    var doctorOptions = docs.list.filter(function (d) { return d.active || d.id === p.physician_id; });
     var backHref = id ? '#/patient/' + esc(id) : '#/patients';
 
     main.innerHTML =
       '<a class="back-link" href="' + backHref + '">← ' + esc(t('back')) + '</a>' +
       '<h1>' + esc(id ? t('editPatient') : t('newPatient')) + '</h1>' +
-      '<form id="patient-form" class="card">' +
+      '<form id="patient-form" class="card" novalidate>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="f-code">' + esc(t('code')) + ' *</label>' +
             '<input id="f-code" name="code" required maxlength="40" value="' + esc(p.code) + '"></div>' +
-          '<div class="field"><label for="f-name">' + esc(t('displayName')) + '</label>' +
-            '<input id="f-name" name="display_name" maxlength="80" value="' + esc(p.display_name) + '">' +
-            '<span class="hint">' + esc(t('displayNameHint')) + '</span></div>' +
+          '<div class="field"><label for="f-name">' + esc(t('fullName')) + ' *</label>' +
+            '<input id="f-name" name="display_name" required maxlength="120" autocomplete="off" value="' + esc(p.display_name) + '"></div>' +
+          '<div class="field"><label for="f-age">' + esc(t('ageYears')) + ' *</label>' +
+            '<input id="f-age" name="age" type="number" inputmode="numeric" required min="0" max="130" step="1" value="' + esc(currentAge) + '">' +
+            '<span class="hint">' + esc(t('ageHint')) + '</span></div>' +
           '<div class="field"><span class="label">' + esc(t('sex')) + ' *</span><div class="radio-row">' +
             '<label><input type="radio" name="sex" value="M" required' + (p.sex === 'M' ? ' checked' : '') + '> ' + esc(t('male')) + '</label>' +
             '<label><input type="radio" name="sex" value="F"' + (p.sex === 'F' ? ' checked' : '') + '> ' + esc(t('female')) + '</label>' +
           '</div></div>' +
-          '<div class="field"><label for="f-birth">' + esc(t('birthDate')) + ' *</label>' +
-            '<input id="f-birth" name="birth_date" type="date" required max="' + today() + '" value="' + esc(p.birth_date) + '">' +
-            '<span class="hint">' + esc(t('birthDateHint')) + '</span></div>' +
-          '<div class="field"><label for="f-phone">' + esc(t('phone')) + '</label>' +
-            '<input id="f-phone" name="phone" type="tel" maxlength="30" value="' + esc(p.phone) + '"></div>' +
+          '<div class="field"><label for="f-doctor">' + esc(t('physician')) + '</label>' +
+            '<select id="f-doctor" name="physician_id"><option value="">' + esc(t('notSpecified')) + '</option>' +
+            doctorOptions.map(function (d) {
+              return '<option value="' + esc(d.id) + '"' + (d.id === p.physician_id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+            }).join('') + '</select>' +
+            (docs.list.length ? '' : '<span class="hint">' + esc(isAdmin() ? t('noDoctorsAdmin') : t('noDoctors')) + '</span>') + '</div>' +
+          '<div class="field"><label for="f-nationality">' + esc(t('nationality')) + '</label>' +
+            '<input id="f-nationality" name="nationality" list="nationality-list" maxlength="60" value="' + esc(p.nationality) + '">' +
+            '<datalist id="nationality-list">' + nationalities.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
         '</div>' +
-        '<div class="field" style="margin-top:12px"><label for="f-notes">' + esc(t('notes')) + '</label>' +
-          '<textarea id="f-notes" name="notes" maxlength="2000">' + esc(p.notes) + '</textarea></div>' +
+        '<div class="field" style="margin-top:12px"><label for="f-diagnosis">' + esc(t('diagnosis')) + '</label>' +
+          '<textarea id="f-diagnosis" name="diagnosis" maxlength="1000">' + esc(p.diagnosis) + '</textarea></div>' +
         '<p id="form-error" class="error small" hidden></p>' +
         '<div class="form-actions"><button class="btn" type="submit">' + esc(t('save')) + '</button>' +
           '<a class="btn btn-ghost" href="' + backHref + '">' + esc(t('cancel')) + '</a></div>' +
@@ -418,14 +462,21 @@
       var btn = form.querySelector('button[type=submit]');
       var errEl = document.getElementById('form-error');
       if (!form.checkValidity()) return form.reportValidity();
+      var age = Number(form.age.value);
       var payload = {
         code: form.code.value.trim(),
-        display_name: form.display_name.value.trim() || null,
+        display_name: form.display_name.value.trim(),
         sex: form.sex.value,
-        birth_date: form.birth_date.value || null,
-        phone: form.phone.value.trim() || null,
-        notes: form.notes.value.trim() || null
+        physician_id: form.physician_id.value || null,
+        nationality: form.nationality.value.trim() || null,
+        diagnosis: form.diagnosis.value.trim() || null
       };
+      // Only re-anchor the age when it was changed, so it keeps counting up from the original entry.
+      if (age !== currentAge) {
+        payload.age_years = age;
+        payload.age_recorded_on = today();
+        payload.birth_date = null;
+      }
       btn.disabled = true;
       btn.textContent = t('saving');
       var res = id
@@ -446,7 +497,8 @@
     showLoading();
     var results = await Promise.all([
       sb.from('patients').select('*').eq('id', id).maybeSingle(),
-      sb.from('assessments').select('*').eq('patient_id', id)
+      sb.from('assessments').select('*').eq('patient_id', id),
+      loadPhysicians()
     ]);
     if (stale(seq)) return;
     if (results[0].error) throw results[0].error;
@@ -454,7 +506,7 @@
     var p = results[0].data;
     if (!p) return showError(t('notFound'));
     var list = results[1].data.sort(latestFirst);
-    var age = AWGS.ageOn(p.birth_date);
+    var age = patientAge(p);
 
     main.innerHTML =
       '<a class="back-link" href="#/patients">← ' + esc(t('patients')) + '</a>' +
@@ -465,11 +517,13 @@
           '<button id="delete-patient" class="btn btn-danger" type="button">' + esc(t('del')) + '</button>' +
         '</div></div>' +
       '<div class="card"><div class="info-grid">' +
-        '<div><div class="k">' + esc(t('sex')) + '</div><div class="v">' + esc(sexLabel(p.sex)) + '</div></div>' +
         '<div><div class="k">' + esc(t('age')) + '</div><div class="v">' + (age === null ? '–' : age + ' ' + esc(t('years'))) + '</div></div>' +
-        '<div><div class="k">' + esc(t('birthDate')) + '</div><div class="v">' + fmtDate(p.birth_date) + '</div></div>' +
-        '<div><div class="k">' + esc(t('phone')) + '</div><div class="v">' + dash(p.phone) + '</div></div>' +
-      '</div>' + (p.notes ? '<p class="small" style="margin:12px 0 0;white-space:pre-wrap">' + esc(p.notes) + '</p>' : '') + '</div>' +
+        '<div><div class="k">' + esc(t('sex')) + '</div><div class="v">' + esc(sexLabel(p.sex)) + '</div></div>' +
+        '<div><div class="k">' + esc(t('physician')) + '</div><div class="v">' + dash(physicianName(results[2], p.physician_id)) + '</div></div>' +
+        '<div><div class="k">' + esc(t('nationality')) + '</div><div class="v">' + dash(p.nationality) + '</div></div>' +
+      '</div>' +
+      (p.diagnosis ? '<div class="k small muted" style="margin-top:12px">' + esc(t('diagnosis')) + '</div>' +
+        '<p style="margin:2px 0 0;white-space:pre-wrap">' + esc(p.diagnosis) + '</p>' : '') + '</div>' +
       '<div class="card"><h2>' + esc(t('assessments')) + '</h2>' +
         (list.length ? '<div class="table-wrap"><table><thead><tr>' +
           '<th>' + esc(t('assessedOn')) + '</th><th>' + esc(t('liveResult')) + '</th>' +
@@ -505,6 +559,63 @@
     drawTrends(p, list.slice().reverse());
   }
 
+  // Views: PM&R physicians (admins) -----------------------------------------
+
+  async function viewPhysicians(seq) {
+    showLoading();
+    var docs = await loadPhysicians();
+    if (stale(seq)) return;
+
+    main.innerHTML =
+      '<h1>' + esc(t('physiciansTitle')) + '</h1>' +
+      '<form id="doctor-form" class="card toolbar" novalidate>' +
+        '<input id="doctor-name" name="name" required maxlength="120" placeholder="' + esc(t('physicianNamePh')) + '" aria-label="' + esc(t('physician')) + '" style="flex:1;min-width:200px">' +
+        '<button class="btn" type="submit">+ ' + esc(t('addPhysician')) + '</button>' +
+        '<p id="doctor-error" class="error small" hidden style="flex-basis:100%;margin:0"></p>' +
+      '</form>' +
+      '<div class="card"><div class="table-wrap"><table><thead><tr>' +
+        '<th>' + esc(t('physician')) + '</th><th>' + esc(t('status')) + '</th><th></th></tr></thead><tbody>' +
+        (docs.list.length ? docs.list.map(function (d) {
+          return '<tr><td>' + esc(d.name) + '</td>' +
+            '<td>' + (d.active ? '<span class="badge ok">' + esc(t('shown')) + '</span>' : '<span class="badge">' + esc(t('hidden')) + '</span>') + '</td>' +
+            '<td><div class="row-actions">' +
+              '<button type="button" class="btn btn-sm btn-ghost" data-action="rename" data-id="' + esc(d.id) + '">' + esc(t('edit')) + '</button>' +
+              '<button type="button" class="btn btn-sm btn-ghost" data-action="toggle" data-id="' + esc(d.id) + '">' + esc(d.active ? t('hide') : t('show')) + '</button>' +
+            '</div></td></tr>';
+        }).join('') : '<tr><td colspan="3" class="muted center">' + esc(t('noDoctors')) + '</td></tr>') +
+      '</tbody></table></div><p class="muted small" style="margin:10px 0 0">' + esc(t('hideHint')) + '</p></div>';
+
+    var form = document.getElementById('doctor-form');
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('doctor-error');
+      var name = form.name.value.trim();
+      if (!name) return;
+      var r = await sb.from('physicians').insert({ name: name }).select('id').single();
+      if (r.error) {
+        errEl.textContent = r.error.code === '23505' ? t('physicianTaken') : t('errorPrefix') + r.error.message;
+        errEl.hidden = false;
+        return;
+      }
+      render();
+    });
+
+    main.querySelector('tbody').addEventListener('click', async function (e) {
+      var btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      var d = docs.byId[btn.dataset.id], r;
+      if (btn.dataset.action === 'rename') {
+        var name = prompt(t('physician'), d.name);
+        if (name === null || !name.trim() || name.trim() === d.name) return;
+        r = await sb.from('physicians').update({ name: name.trim() }).eq('id', d.id);
+      } else {
+        r = await sb.from('physicians').update({ active: !d.active }).eq('id', d.id);
+      }
+      if (r.error) return alert(r.error.code === '23505' ? t('physicianTaken') : t('errorPrefix') + r.error.message);
+      render();
+    });
+  }
+
   // Cut-offs for a patient's age band; 65+ when the age is unknown or under 50 (charts only).
   function cutoffsFor(age) {
     return AWGS.CUTOFFS[AWGS.band(age)] || AWGS.CUTOFFS['65+'];
@@ -512,7 +623,7 @@
 
   function drawTrends(p, chronological) {
     if (typeof Chart === 'undefined') return;
-    var sex = p.sex, c = cutoffsFor(AWGS.ageOn(p.birth_date));
+    var sex = p.sex, c = cutoffsFor(patientAge(p));
     var metrics = [
       { key: 'grip_kg', label: t('grip'), cutoff: c.grip[sex] },
       { key: 'calf_cm', label: t('calf'), cutoff: AWGS.SCREEN.calf[sex] },
@@ -646,14 +757,14 @@
     var back = '<a class="back-link" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>';
 
     // AWGS 2025 cut-offs depend on age, so a birth date is required.
-    if (!p.birth_date) {
+    if (patientAge(p) === null) {
       main.innerHTML = back + '<div class="card stack"><p>' + esc(t('needBirthDate')) + '</p>' +
         '<a class="btn" href="#/patient/' + esc(p.id) + '/edit">' + esc(t('addBirthDate')) + '</a></div>';
       return;
     }
 
     var lastHeight = results[1].data && results[1].data[0] ? results[1].data[0].height_cm : null;
-    var sex = p.sex, ageNow = AWGS.ageOn(p.birth_date), c = cutoffsFor(ageNow), S = AWGS.SCREEN;
+    var sex = p.sex, ageNow = patientAge(p), c = cutoffsFor(ageNow), S = AWGS.SCREEN;
     var items = t('sarcFItems');
     var lt = function (v) { return t('cutoff') + ' < ' + v; };
 
@@ -727,7 +838,7 @@
       form.asm_kg.disabled = !method;
       form.asmi.disabled = !method;
       var a = readAssessment(form);
-      var age = AWGS.ageOn(p.birth_date, a.assessed_on);
+      var age = patientAge(p, a.assessed_on);
       var r = AWGS.evaluate(sex, age, a);
       var cc = cutoffsFor(age);
       var b = AWGS.bmi(a.weight_kg, a.height_cm);
@@ -774,14 +885,14 @@
   async function viewAssessment(seq, id) {
     showLoading();
     var res = await sb.from('assessments')
-      .select('*, patient:patients(id, code, display_name, sex, birth_date)')
+      .select('*, patient:patients(id, code, display_name, sex, birth_date, age_years, age_recorded_on, created_at)')
       .eq('id', id).maybeSingle();
     if (stale(seq)) return;
     if (res.error) throw res.error;
     var a = res.data;
     if (!a) return showError(t('notFound'));
     var p = a.patient, sex = p.sex, S = AWGS.SCREEN;
-    var age = AWGS.ageOn(p.birth_date, a.assessed_on);
+    var age = patientAge(p, a.assessed_on);
     var r = AWGS.evaluate(sex, age, a);
     var c = AWGS.CUTOFFS[r.band] || null;
 

@@ -149,6 +149,58 @@ create table if not exists public.patients (
   updated_at   timestamptz not null default now()
 );
 
+-- PM&R physicians, managed by admins and picked on the patient form.
+create table if not exists public.physicians (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null unique check (length(trim(name)) > 0),
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Initial PM&R physician list. Inserted only while the table is empty, so renames and
+-- hides made later in the app are never overwritten when this file is run again.
+insert into public.physicians (name)
+select v.name from (values
+  ('นพ.ประวิทย์ จำรูญธเนศกุล'),
+  ('พญ.ศิดิภา โชติชัยสถิตย์'),
+  ('นพ.พิพัฒน์ ชุมเกษียร'),
+  ('พญ.นันท์ชญาน์ ฉายะโอภาส'),
+  ('พญ.ธันยาภรณ์ ต้นสกุล'),
+  ('นพ.สุวิทย์ ลิ้มประเสริฐ'),
+  ('พญ.กมลวรรณ เฉลิมโชคชัย'),
+  ('พญ.สุภัค กาญจนาภรณ์'),
+  ('พญ.ปราณิศา เหลืองรัศมีรุ่ง'),
+  ('พญ.สุจิรา รุ่งศิริแสงรัตน์'),
+  ('พญ.ประภาภรณ์ ปราชญ์พยนต์'),
+  ('นพ.พิเชษฐ์ เยี่ยมศิริ'),
+  ('นพ.ธวัชชัย เพ็ชรน้ำสิน'),
+  ('พ.ต.นพ.อนุวัฒน์ วัลลภาพันธุ์'),
+  ('นพ.ประวิทย์ รุ่งเจริญศักดิ์'),
+  ('พญ.ชมพูนุช พงษ์อัคคศิรา'),
+  ('นพ.คณิต ออตยะกุล'),
+  ('นพ.นราทร โสภณประภากรณ์'),
+  ('นพ.จักรี ฝ้ายเทศ'),
+  ('พญ.ชื่นชม ชื่อลือชา'),
+  ('พ.ท.นพ.ธง พงษ์หาญยุทธ'),
+  ('ผศ.(พิเศษ) พญ.ณิศรา บัตตพงศ์'),
+  ('นพ.วรธีร์ เดชารักษ์'),
+  ('นพ.ภัทรพล ยศเนืองนิตย์'),
+  ('พญ.พรภินันท์ ศิวัฒนโรจน์'),
+  ('พญ.ฐิติรัตน์ รักษ์วิทย์'),
+  ('พญ.อนมล ตั้งเจตน์'),
+  ('พญ.วรรณวดี ลักษณ์สุรพันธุ์'),
+  ('พญ.ศิรประภา ลิ้มประเสริฐ')
+) as v(name)
+where not exists (select 1 from public.physicians);
+
+-- Patient registration fields. display_name holds the full name. Age is entered as a
+-- number; the app adds the years elapsed since age_recorded_on (birth_date is legacy).
+alter table public.patients add column if not exists age_years smallint check (age_years between 0 and 130);
+alter table public.patients add column if not exists age_recorded_on date;
+alter table public.patients add column if not exists nationality text;
+alter table public.patients add column if not exists diagnosis text;
+alter table public.patients add column if not exists physician_id uuid references public.physicians (id) on delete set null;
+
 -- Assessments ---------------------------------------------------------------
 
 create table if not exists public.assessments (
@@ -216,10 +268,10 @@ create trigger patients_touch before update on public.patients
 
 -- API access: signed-in users only (anon gets nothing). Explicit so the schema works
 -- whether or not "Grant API access to new tables automatically" was ticked.
-revoke all on public.staff, public.patients, public.assessments from anon;
+revoke all on public.staff, public.patients, public.assessments, public.physicians from anon;
 revoke insert, update, delete on public.staff from authenticated;  -- changes go through admin_* functions
 grant select on public.staff to authenticated;
-grant select, insert, update, delete on public.patients, public.assessments to authenticated;
+grant select, insert, update, delete on public.patients, public.assessments, public.physicians to authenticated;
 
 -- Row level security: staff only ---------------------------------------------
 
@@ -237,3 +289,17 @@ create policy "staff full access" on public.assessments
   for all to authenticated
   using (public.is_staff())
   with check (public.is_staff());
+
+-- Physicians: every approved staff member can read the list; only admins change it.
+alter table public.physicians enable row level security;
+
+drop policy if exists "staff can read" on public.physicians;
+create policy "staff can read" on public.physicians
+  for select to authenticated
+  using (public.is_staff());
+
+drop policy if exists "admins manage" on public.physicians;
+create policy "admins manage" on public.physicians
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
