@@ -201,6 +201,20 @@ alter table public.patients add column if not exists nationality text;
 alter table public.patients add column if not exists diagnosis text;
 alter table public.patients add column if not exists physician_id uuid references public.physicians (id) on delete set null;
 
+-- First and last name in separate fields; display_name keeps "first last" for lists and search.
+alter table public.patients add column if not exists first_name text;
+alter table public.patients add column if not exists last_name text;
+update public.patients
+   set first_name = split_part(trim(display_name), ' ', 1),
+       last_name  = nullif(trim(substr(trim(display_name), length(split_part(trim(display_name), ' ', 1)) + 1)), '')
+ where first_name is null and display_name is not null;
+
+-- HN is 10 digits written xx-xx-xxxxxx. NOT VALID: checked on new and edited rows only,
+-- so older test records with another format do not block this script.
+alter table public.patients drop constraint if exists patients_hn_format;
+alter table public.patients add constraint patients_hn_format
+  check (code ~ '^[0-9]{2}-[0-9]{2}-[0-9]{6}$') not valid;
+
 -- Assessments ---------------------------------------------------------------
 
 create table if not exists public.assessments (

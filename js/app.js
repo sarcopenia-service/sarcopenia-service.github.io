@@ -374,8 +374,10 @@
     var rows = document.getElementById('patient-rows');
     function paint(q) {
       q = q.trim().toLowerCase();
+      var digits = q.replace(/\D/g, '');  // lets "1234" find HN 12-34-xxxxxx
       var list = patients.filter(function (p) {
-        return !q || [p.code, p.display_name, p.doctor].some(function (v) { return (v || '').toLowerCase().indexOf(q) !== -1; });
+        return !q || [p.code, p.display_name, p.doctor].some(function (v) { return (v || '').toLowerCase().indexOf(q) !== -1; }) ||
+          (digits.length >= 2 && digits === q.replace(/[\s-]/g, '') && p.code.replace(/\D/g, '').indexOf(digits) !== -1);
       });
       if (!list.length) {
         rows.innerHTML = '<tr><td colspan="6" class="muted center">' + esc(patients.length ? t('notFound') : t('noPatients')) + '</td></tr>';
@@ -411,7 +413,7 @@
     if (stale(seq)) return;
     if (results[0].error) throw results[0].error;
     if (id && !results[0].data) return showError(t('notFound'));
-    var p = results[0].data || { code: '', display_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null };
+    var p = results[0].data || { code: '', first_name: '', last_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null };
     var docs = results[1];
     var currentAge = id ? patientAge(p) : null;
     // Nationalities already used, offered as suggestions.
@@ -429,9 +431,13 @@
       '<form id="patient-form" class="card" novalidate>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="f-code">' + esc(t('code')) + ' *</label>' +
-            '<input id="f-code" name="code" required maxlength="40" value="' + esc(p.code) + '"></div>' +
-          '<div class="field"><label for="f-name">' + esc(t('fullName')) + ' *</label>' +
-            '<input id="f-name" name="display_name" required maxlength="120" autocomplete="off" value="' + esc(p.display_name) + '"></div>' +
+            '<input id="f-code" name="code" required inputmode="numeric" autocomplete="off" maxlength="12"' +
+            ' pattern="[0-9]{2}-[0-9]{2}-[0-9]{6}" placeholder="xx-xx-xxxxxx" value="' + esc(p.code) + '">' +
+            '<span class="hint">' + esc(t('hnHint')) + '</span></div>' +
+          '<div class="field"><label for="f-first">' + esc(t('firstName')) + ' *</label>' +
+            '<input id="f-first" name="first_name" required maxlength="60" autocomplete="off" value="' + esc(p.first_name) + '"></div>' +
+          '<div class="field"><label for="f-last">' + esc(t('lastName')) + ' *</label>' +
+            '<input id="f-last" name="last_name" required maxlength="60" autocomplete="off" value="' + esc(p.last_name) + '"></div>' +
           '<div class="field"><label for="f-age">' + esc(t('ageYears')) + ' *</label>' +
             '<input id="f-age" name="age" type="number" inputmode="numeric" required min="0" max="130" step="1" value="' + esc(currentAge) + '">' +
             '<span class="hint">' + esc(t('ageHint')) + '</span></div>' +
@@ -457,15 +463,25 @@
       '</form>';
 
     var form = document.getElementById('patient-form');
+    // Type digits only; dashes are inserted as xx-xx-xxxxxx.
+    form.code.addEventListener('input', function () {
+      var d = form.code.value.replace(/\D/g, '').slice(0, 10);
+      form.code.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('-');
+      form.code.setCustomValidity('');
+    });
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       var btn = form.querySelector('button[type=submit]');
       var errEl = document.getElementById('form-error');
+      form.code.setCustomValidity(form.code.validity.patternMismatch ? t('hnInvalid') : '');
       if (!form.checkValidity()) return form.reportValidity();
       var age = Number(form.age.value);
+      var first = form.first_name.value.trim(), last = form.last_name.value.trim();
       var payload = {
         code: form.code.value.trim(),
-        display_name: form.display_name.value.trim(),
+        first_name: first,
+        last_name: last,
+        display_name: first + ' ' + last,
         sex: form.sex.value,
         physician_id: form.physician_id.value || null,
         nationality: form.nationality.value.trim() || null,
