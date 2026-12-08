@@ -352,12 +352,16 @@ create policy "admins manage" on public.physicians
   using (public.is_admin())
   with check (public.is_admin());
 
+
 -- Google Sheets sync ---------------------------------------------------------
--- Every insert, update and delete in physicians, patients and assessments is sent
--- to a Google Apps Script web app (google-apps-script/Code.gs) that keeps a Google
--- Sheet in step. Nothing is sent until its URL (with ?token=...) is saved:
+-- Changes to patients and assessments are sent to a Google Apps Script web app
+-- (google-apps-script/Code.gs) that keeps a Google Sheet in step: a Patients tab
+-- and an Assessments tab with one readable row per record (names, age, physician
+-- and assessor already filled in). Nothing is sent until its URL (with ?token=...)
+-- is saved:
 --   insert into private.settings (key, value) values ('sheets_webhook_url', 'https://script.google.com/...?token=...')
 --   on conflict (key) do update set value = excluded.value;
+-- To (re)send everything, e.g. after changing the layout: select private.sheets_resync();
 -- private is not exposed through the API, so the URL and token stay server-side.
 
 create extension if not exists pg_net with schema extensions;
@@ -369,11 +373,106 @@ create table if not exists private.settings (
   key   text primary key,
   value text not null
 );
-alter table private.settings enable row level security;  -- no policies: only the trigger function (owner) reads it
+alter table private.settings enable row level security;  -- no policies: only the sync functions (owner) read it
 revoke all on private.settings from public, anon, authenticated;
 
-create or replace function private.sheets_sync()
-returns trigger
+-- Age on a date, the same way the app works it out (js/app.js patientAge).
+create or replace function private.sheets_age(p public.patients, on_date date)
+returns int
+language sql
+stable
+as $$
+  select case
+    when p.birth_date is not null then extract(year from age(on_date, p.birth_date))::int
+    when p.age_years is null then null
+    else p.age_years + extract(year from age(on_date, coalesce(p.age_recorded_on, p.created_at::date)))::int
+  end
+$$;
+
+create or replace function private.sheets_physician(p public.patients)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((select d.name from public.physicians d where d.id = p.physician_id), p.physician_other)
+$$;
+
+create or replace function private.sheets_patient_row(p public.patients)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'id', p.id,
+    'hn', p.code,
+    'first_name', coalesce(p.first_name, p.display_name),
+    'last_name', p.last_name,
+    'age', private.sheets_age(p, current_date),
+    'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
+    'nationality', p.nationality,
+    'diagnosis', p.diagnosis,
+    'physician', private.sheets_physician(p)
+  )
+$$;
+
+create or replace function private.sheets_assessment_row(a public.assessments)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'id', a.id,
+    'date', a.assessed_on,
+    'visit', initcap(a.visit_type),
+    'hn', p.code,
+    'first_name', coalesce(p.first_name, p.display_name),
+    'last_name', p.last_name,
+    'age', private.sheets_age(p, a.assessed_on),
+    'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
+    'nationality', p.nationality,
+    'diagnosis', p.diagnosis,
+    'height_cm', a.height_cm,
+    'weight_kg', a.weight_kg,
+    'bmi', a.bmi,
+    'smm_kg', a.smm_kg,
+    'fat_mass_kg', a.fat_mass_kg,
+    'lean_right_arm_kg', a.lean_right_arm_kg,
+    'lean_left_arm_kg', a.lean_left_arm_kg,
+    'lean_trunk_kg', a.lean_trunk_kg,
+    'lean_right_leg_kg', a.lean_right_leg_kg,
+    'lean_left_leg_kg', a.lean_left_leg_kg,
+    'asm_kg', a.asm_kg,
+    'asmi', a.asmi,
+    'balance_upper', initcap(a.balance_upper),
+    'balance_lower', initcap(a.balance_lower),
+    'balance_upper_lower', initcap(a.balance_upper_lower),
+    'grip_right_kg', a.grip_right_kg,
+    'grip_left_kg', a.grip_left_kg,
+    'grip_kg', a.grip_kg,
+    'sppb_side_by_side', case a.sppb_side_by_side when true then 'Yes' when false then 'No' end,
+    'sppb_semi_tandem', case a.sppb_semi_tandem when true then 'Yes' when false then 'No' end,
+    'sppb_tandem_s', a.sppb_tandem_s,
+    'sppb_gait_s', case when a.sppb_gait_unable then to_jsonb('Unable'::text) else to_jsonb(a.sppb_gait_s) end,
+    'sppb_chair_s', case when a.sppb_chair_unable then to_jsonb('Unable'::text) else to_jsonb(a.sppb_chair_s) end,
+    'sppb', a.sppb,
+    'sixmwt_m', a.sixmwt_m,
+    'result', a.result,
+    'physician', private.sheets_physician(p),
+    'assessor', (select coalesce(nullif(trim(s.display_name), ''), s.email) from public.staff s where s.user_id = a.created_by)
+  )
+  from public.patients p
+  where p.id = a.patient_id
+$$;
+
+-- Posts one batch: {"upsert": {"patients": [...], "assessments": [...]}, "delete": {...: [ids]}}.
+create or replace function private.sheets_send(payload jsonb)
+returns void
 language plpgsql
 security definer
 set search_path = public, extensions
@@ -383,30 +482,106 @@ declare
 begin
   select value into target from private.settings where key = 'sheets_webhook_url';
   if target is null or target = '' then
-    return null;
+    return;
   end if;
-  perform net.http_post(
-    url := target,
-    body := jsonb_build_object(
-      'type', tg_op,
-      'table', tg_table_name,
-      'record', case when tg_op <> 'DELETE' then to_jsonb(new) end,
-      'old_record', case when tg_op <> 'INSERT' then to_jsonb(old) end
-    ),
-    timeout_milliseconds := 10000
-  );
+  perform net.http_post(url := target, body := payload, timeout_milliseconds := 60000);
+end;
+$$;
+
+create or replace function private.sheets_sync_assessments()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'DELETE' then
+    perform private.sheets_send(jsonb_build_object('delete', jsonb_build_object('assessments', jsonb_build_array(old.id))));
+  else
+    perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object(
+      'assessments', jsonb_build_array(private.sheets_assessment_row(new)))));
+  end if;
   return null;
 end;
 $$;
 
+-- A patient change also refreshes that patient's assessment rows (name, age, physician...).
+create or replace function private.sheets_sync_patients()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'DELETE' then
+    perform private.sheets_send(jsonb_build_object('delete', jsonb_build_object('patients', jsonb_build_array(old.id))));
+  else
+    perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object(
+      'patients', jsonb_build_array(private.sheets_patient_row(new)),
+      'assessments', (select coalesce(jsonb_agg(private.sheets_assessment_row(a)), '[]'::jsonb)
+                      from public.assessments a where a.patient_id = new.id))));
+  end if;
+  return null;
+end;
+$$;
+
+-- Renaming a physician refreshes the rows that show that name.
+create or replace function private.sheets_sync_physicians()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.name is distinct from old.name then
+    perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object(
+      'patients', (select coalesce(jsonb_agg(private.sheets_patient_row(p)), '[]'::jsonb)
+                   from public.patients p where p.physician_id = new.id),
+      'assessments', (select coalesce(jsonb_agg(private.sheets_assessment_row(a)), '[]'::jsonb)
+                      from public.assessments a join public.patients p on p.id = a.patient_id
+                      where p.physician_id = new.id))));
+  end if;
+  return null;
+end;
+$$;
+
+-- Sends every patient and assessment again, in batches of 200 rows.
+create or replace function private.sheets_resync()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  batch jsonb;
+begin
+  for batch in
+    select jsonb_agg(private.sheets_patient_row(x.p))
+    from (select p, (row_number() over (order by p.created_at) - 1) / 200 as g from public.patients p) x
+    group by x.g order by x.g
+  loop
+    perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object('patients', batch)));
+  end loop;
+  for batch in
+    select jsonb_agg(private.sheets_assessment_row(x.a))
+    from (select a, (row_number() over (order by a.assessed_on, a.created_at) - 1) / 200 as g from public.assessments a) x
+    group by x.g order by x.g
+  loop
+    perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object('assessments', batch)));
+  end loop;
+end;
+$$;
+
 drop trigger if exists sheets_sync on public.physicians;
-create trigger sheets_sync after insert or update or delete on public.physicians
-  for each row execute function private.sheets_sync();
+create trigger sheets_sync after update on public.physicians
+  for each row execute function private.sheets_sync_physicians();
 
 drop trigger if exists sheets_sync on public.patients;
 create trigger sheets_sync after insert or update or delete on public.patients
-  for each row execute function private.sheets_sync();
+  for each row execute function private.sheets_sync_patients();
 
 drop trigger if exists sheets_sync on public.assessments;
 create trigger sheets_sync after insert or update or delete on public.assessments
-  for each row execute function private.sheets_sync();
+  for each row execute function private.sheets_sync_assessments();
+
+drop function if exists private.sheets_sync();

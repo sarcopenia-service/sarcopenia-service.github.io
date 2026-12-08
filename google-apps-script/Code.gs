@@ -3,133 +3,141 @@
  *
  * Paste this into the Google Sheet's Extensions → Apps Script, set TOKEN, then
  * Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone).
- * Supabase calls the web app URL (with ?token=...) on every insert, update and
- * delete in patients, assessments and physicians (see supabase/schema.sql), and
- * this script keeps one tab per table in step, one row per record keyed by id.
+ * After changing this file: Deploy → Manage deployments → Edit → Version: New version.
+ *
+ * Supabase (supabase/schema.sql) posts batches of ready-made rows on every change:
+ *   {"upsert": {"patients": [...], "assessments": [...]}, "delete": {"assessments": [ids]}}
+ * and this script keeps one tab per kind, one row per record, matched on the id column (last).
+ * If a tab's header row differs from COLUMNS below, the tab is cleared and rebuilt, so after
+ * changing COLUMNS run `select private.sheets_resync();` in Supabase to fill it again.
  */
 
 // Shared secret; the same value goes at the end of the web app URL saved in Supabase.
 const TOKEN = 'PASTE_TOKEN_HERE';
 
-// Tab name, preferred column order, and lookup columns shown first (formulas).
-const TABLES = {
-  physicians: {
-    tab: 'Physicians',
-    first: ['name', 'active'],
-    lookups: []
-  },
+// Field sent by Supabase -> column header, in sheet order.
+const TABS = {
   patients: {
     tab: 'Patients',
-    first: ['code', 'first_name', 'last_name', 'age_years', 'age_recorded_on', 'sex', 'nationality', 'diagnosis',
-            'physician_id', 'physician_other'],
-    // Physician name from the Physicians tab, or the name typed under "Other".
-    lookups: [{ header: 'Physician', formula: function (c) {
-      return '=IFERROR(INDEX(Physicians!' + c('Physicians', 'name') + ':' + c('Physicians', 'name') +
-        ', MATCH(' + c('Patients', 'physician_id') + '{r}, Physicians!' + c('Physicians', 'id') + ':' + c('Physicians', 'id') + ', 0)), ' +
-        c('Patients', 'physician_other') + '{r})';
-    } }]
+    columns: [
+      ['hn', 'HN'], ['first_name', 'First name'], ['last_name', 'Last name'], ['age', 'Age (years)'],
+      ['sex', 'Sex'], ['nationality', 'Nationality'], ['diagnosis', 'Diagnosis'], ['physician', 'Physician']
+    ]
   },
   assessments: {
     tab: 'Assessments',
-    first: ['assessed_on', 'visit_type', 'result', 'grip_right_kg', 'grip_left_kg', 'grip_kg', 'sppb',
-            'sppb_side_by_side', 'sppb_semi_tandem', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_gait_unable',
-            'sppb_chair_s', 'sppb_chair_unable', 'sixmwt_m', 'height_cm', 'weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg',
-            'lean_right_arm_kg', 'lean_left_arm_kg', 'lean_trunk_kg', 'lean_right_leg_kg', 'lean_left_leg_kg',
-            'asm_kg', 'asmi', 'balance_upper', 'balance_lower', 'balance_upper_lower',
-            'sarcf_strength', 'sarcf_assist', 'sarcf_rise', 'sarcf_climb', 'sarcf_falls', 'patient_id'],
-    // HN and patient name from the Patients tab.
-    lookups: [
-      { header: 'HN', formula: function (c) { return lookupPatient(c, 'code'); } },
-      { header: 'Patient', formula: function (c) { return lookupPatient(c, 'display_name'); } }
+    columns: [
+      ['date', 'Date'], ['visit', 'Visit'], ['hn', 'HN'], ['first_name', 'First name'], ['last_name', 'Last name'],
+      ['age', 'Age (years)'], ['sex', 'Sex'], ['nationality', 'Nationality'], ['diagnosis', 'Diagnosis'],
+      // InBody
+      ['height_cm', 'Height (cm)'], ['weight_kg', 'Weight (kg)'], ['bmi', 'BMI (kg/m²)'], ['smm_kg', 'SMM (kg)'],
+      ['fat_mass_kg', 'Body fat mass (kg)'], ['lean_right_arm_kg', 'Lean right arm (kg)'],
+      ['lean_left_arm_kg', 'Lean left arm (kg)'], ['lean_trunk_kg', 'Lean trunk (kg)'],
+      ['lean_right_leg_kg', 'Lean right leg (kg)'], ['lean_left_leg_kg', 'Lean left leg (kg)'],
+      ['asm_kg', 'ASM (kg)'], ['asmi', 'ASM/height² (kg/m²)'], ['balance_upper', 'Balance upper'],
+      ['balance_lower', 'Balance lower'], ['balance_upper_lower', 'Balance upper-lower'],
+      // Handgrip
+      ['grip_right_kg', 'Grip right (kg)'], ['grip_left_kg', 'Grip left (kg)'], ['grip_kg', 'Grip max (kg)'],
+      // SPPB
+      ['sppb_side_by_side', 'SPPB side-by-side 10 s'], ['sppb_semi_tandem', 'SPPB semi-tandem 10 s'],
+      ['sppb_tandem_s', 'SPPB tandem (s)'], ['sppb_gait_s', 'SPPB gait 4 m (s)'],
+      ['sppb_chair_s', 'SPPB 5 chair stands (s)'], ['sppb', 'SPPB total (0-12)'],
+      ['sixmwt_m', '6MWT (m)'], ['result', 'Result'], ['physician', 'Physician'], ['assessor', 'Assessor']
     ]
   }
 };
 
-function lookupPatient(c, field) {
-  return '=IFERROR(INDEX(Patients!' + c('Patients', field) + ':' + c('Patients', field) +
-    ', MATCH(' + c('Assessments', 'patient_id') + '{r}, Patients!' + c('Patients', 'id') + ':' + c('Patients', 'id') + ', 0)), "")';
-}
+const RESULTS = {
+  incomplete: 'Insufficient data',
+  not_applicable: 'Outside age range (under 50)',
+  case_negative: 'Negative screen',
+  needs_assessment: 'Positive screen: test grip next',
+  no_sarcopenia: 'No sarcopenia',
+  at_risk: 'At risk for sarcopenia',
+  possible: 'Possible sarcopenia',
+  low_strength_only: 'Low grip, normal muscle mass',
+  low_mass_only: 'Low muscle mass, normal grip',
+  sarcopenia: 'Sarcopenia confirmed',
+  severe: 'Severe sarcopenia (AWGS 2019)'
+};
 
 function doPost(e) {
   if (!e || !e.parameter || e.parameter.token !== TOKEN || TOKEN === 'PASTE_TOKEN_HERE') return reply('forbidden');
   const msg = JSON.parse(e.postData.contents);
-  const cfg = TABLES[msg.table];
-  if (!cfg) return reply('ignored');
+  const upserts = msg.upsert || {};
+  const deletes = msg.delete || {};
 
   const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  lock.waitLock(120000);
   try {
-    // Make sure every tab exists so lookups can resolve, then apply the change.
-    Object.keys(TABLES).forEach(function (t) { sheetFor(TABLES[t], t === msg.table ? msg.record || msg.old_record : null); });
-    const sheet = sheetFor(cfg, msg.record || msg.old_record);
-    if (msg.type === 'DELETE') removeRow(sheet, cfg, msg.old_record.id);
-    else upsertRow(sheet, cfg, msg.record);
+    Object.keys(TABS).forEach(function (name) {
+      const up = upserts[name] || [];
+      const del = deletes[name] || [];
+      if (!up.length && !del.length) return;
+      const cfg = TABS[name];
+      const sheet = sheetFor(cfg);
+      upsertRows(sheet, cfg, up);
+      deleteRows(sheet, cfg, del);
+    });
   } finally {
     lock.releaseLock();
   }
   return reply('ok');
 }
 
-// Returns the tab for a table, creating it and growing its header row to hold `record`'s fields.
-function sheetFor(cfg, record) {
+// Returns the tab, creating it (or rebuilding it if its header row is out of date).
+function sheetFor(cfg) {
+  const header = cfg.columns.map(function (c) { return c[1]; }).concat(['id']);
   const book = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = book.getSheetByName(cfg.tab);
-  const lookupHeaders = cfg.lookups.map(function (l) { return l.header; });
-  if (!sheet) {
-    sheet = book.insertSheet(cfg.tab);
-    const header = lookupHeaders.concat(cfg.first, ['id']);
+  const sheet = book.getSheetByName(cfg.tab) || book.insertSheet(cfg.tab);
+  const width = sheet.getLastColumn();
+  const current = width ? sheet.getRange(1, 1, 1, width).getValues()[0].map(String) : [];
+  if (current.join('\t') !== header.join('\t')) {
+    sheet.clear();
     sheet.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
     sheet.setFrozenRows(1);
-  }
-  if (record) {
-    const header = headerOf(sheet);
-    const missing = Object.keys(record).filter(function (k) { return header.indexOf(k) === -1; });
-    if (missing.length) sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
   }
   return sheet;
 }
 
-function headerOf(sheet) {
-  const width = Math.max(sheet.getLastColumn(), 1);
-  return sheet.getRange(1, 1, 1, width).getValues()[0].map(String);
-}
-
-function rowOf(sheet, id) {
-  const header = headerOf(sheet);
-  const col = header.indexOf('id') + 1;
+// id -> row number.
+function rowsById(sheet, cfg) {
+  const col = cfg.columns.length + 1;
   const last = sheet.getLastRow();
-  if (!col || last < 2) return -1;
-  const ids = sheet.getRange(2, col, last - 1, 1).getValues();
-  for (let i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)) return i + 2;
-  return -1;
+  const map = {};
+  if (last >= 2) {
+    sheet.getRange(2, col, last - 1, 1).getValues().forEach(function (r, i) { map[String(r[0])] = i + 2; });
+  }
+  return map;
 }
 
-function upsertRow(sheet, cfg, record) {
-  const header = headerOf(sheet);
-  let row = rowOf(sheet, record.id);
-  if (row === -1) row = sheet.getLastRow() + 1;
-  const values = header.map(function (h) {
-    const lookup = cfg.lookups.filter(function (l) { return l.header === h; })[0];
-    if (lookup) return lookup.formula(columnLetter).replace(/\{r\}/g, row);
-    const v = record[h];
-    return v === null || v === undefined ? '' : v;
+function upsertRows(sheet, cfg, records) {
+  if (!records.length) return;
+  const rows = rowsById(sheet, cfg);
+  let next = sheet.getLastRow() + 1;
+  records.forEach(function (rec) {
+    const values = cfg.columns.map(function (c) { return cell(c[0], rec[c[0]]); }).concat([rec.id]);
+    let row = rows[rec.id];
+    if (!row) { row = next++; rows[rec.id] = row; }
+    sheet.getRange(row, 1, 1, values.length).setValues([values]);
   });
-  sheet.getRange(row, 1, 1, values.length).setValues([values]);
 }
 
-function removeRow(sheet, cfg, id) {
-  const row = rowOf(sheet, id);
-  if (row > 1) sheet.deleteRow(row);
+function deleteRows(sheet, cfg, ids) {
+  if (!ids.length) return;
+  const rows = rowsById(sheet, cfg);
+  ids.map(function (id) { return rows[String(id)]; })
+    .filter(function (r) { return r > 1; })
+    .sort(function (a, b) { return b - a; })
+    .forEach(function (r) { sheet.deleteRow(r); });
 }
 
-// Column letter of `field` in tab `tab`, e.g. columnLetter('Patients', 'code') -> 'B'.
-function columnLetter(tab, field) {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tab);
-  if (!sheet) return 'A';
-  const index = headerOf(sheet).indexOf(field) + 1;
-  let n = index > 0 ? index : 1, s = '';
-  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
-  return s;
+function cell(field, v) {
+  if (v === null || v === undefined) return '';
+  if (field === 'result') return RESULTS[v] || v;
+  // Text typed by users must not turn into a formula.
+  if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
+  return v;
 }
 
 function reply(text) {

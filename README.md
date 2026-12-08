@@ -133,7 +133,10 @@ anon key ใส่ในเว็บได้ตามปกติ ข้อม�
 
 ## ส่งข้อมูลไป Google Sheets อัตโนมัติ
 
-ทุกครั้งที่เพิ่ม แก้ไข หรือลบข้อมูลในเว็บ ฐานข้อมูลจะส่งการเปลี่ยนแปลงไปที่ Google Apps Script ซึ่งเขียนลง Google Sheet (แท็บ Patients / Assessments / Physicians) ภายในไม่กี่วินาที
+ทุกครั้งที่เพิ่ม แก้ไข หรือลบข้อมูลในเว็บ ฐานข้อมูลจะส่งการเปลี่ยนแปลงไปที่ Google Apps Script ซึ่งเขียนลง Google Sheet ภายในไม่กี่วินาที
+- แท็บ **Assessments**: 1 แถวต่อ 1 การประเมิน (วันที่, HN, ชื่อ, อายุ, เพศ, สัญชาติ, Dx, InBody, Handgrip, SPPB, 6MWT, ผล, แพทย์, ผู้ประเมิน)
+- แท็บ **Patients**: 1 แถวต่อผู้ป่วย 1 คน
+- ฐานข้อมูลเป็นคนเตรียมข้อมูลให้อ่านง่าย (`private.sheets_*_row` ใน `supabase/schema.sql`) ส่วน `Code.gs` กำหนดลำดับและชื่อหัวคอลัมน์
 
 1. สร้าง Google Sheet → Extensions → Apps Script → วาง `google-apps-script/Code.gs` แล้วใส่ `TOKEN` (สุ่มเอง ยาว ๆ)
 2. Deploy → New deployment → Web app · Execute as: Me · Who has access: Anyone → คัดลอก Web app URL
@@ -142,10 +145,10 @@ anon key ใส่ในเว็บได้ตามปกติ ข้อม�
 ```sql
 insert into private.settings (key, value) values ('sheets_webhook_url', '<WEB_APP_URL>?token=<TOKEN>')
 on conflict (key) do update set value = excluded.value;
--- ส่งข้อมูลที่มีอยู่แล้วทั้งหมดไปครั้งแรก
-update public.physicians set name = name;
-update public.patients set updated_at = updated_at;
-update public.assessments set notes = notes;
+-- ส่งข้อมูลที่มีอยู่แล้วทั้งหมด (รันซ้ำได้ ไม่เกิดแถวซ้ำ)
+select private.sheets_resync();
 ```
+
+แก้ `Code.gs` ภายหลัง: วางโค้ดใหม่ → Deploy → Manage deployments → ✏️ Edit → Version: **New version** → Deploy (ลิงก์เดิมใช้ต่อได้) ถ้าหัวคอลัมน์เปลี่ยน แท็บนั้นจะถูกล้างแล้วสร้างใหม่ ให้รัน `select private.sheets_resync();` อีกครั้ง
 
 Sheet มีข้อมูลผู้ป่วยจริง อย่าแชร์ให้คนที่ไม่เกี่ยวข้อง
