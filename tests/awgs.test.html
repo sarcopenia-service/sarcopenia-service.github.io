@@ -99,9 +99,11 @@
   check('chair 16.70 s -> 1', sp({ sppb_chair_s: 16.7 }).chair, 1);
   check('chair 61 s -> 0', sp({ sppb_chair_s: 61 }).chair, 0);
   check('SPPB total 4+3+2 = 9', sp({ sppb_side_by_side: true, sppb_semi_tandem: true, sppb_tandem_s: 10, sppb_gait_s: 5, sppb_chair_s: 14 }).total, 9);
-  check('SPPB band 10 good', AWGS.sppbBand(10), 'good');
-  check('SPPB band 9 low', AWGS.sppbBand(9), 'low');
-  check('SPPB band 8 low + severe criterion', AWGS.sppbBand(8), 'low_severe');
+  check('SPPB 10 = high function', AWGS.sppbBand(10), 'high');
+  check('SPPB 9 = moderate function', AWGS.sppbBand(9), 'moderate');
+  check('SPPB 7 = moderate function', AWGS.sppbBand(7), 'moderate');
+  check('SPPB 6 = low function', AWGS.sppbBand(6), 'low');
+  check('SPPB 0 = low function', AWGS.sppbBand(0), 'low');
   check('5xSTS norm age 75', AWGS.stsNorm(75), 12.6);
   check('best grip of R 22 / L 25', AWGS.bestGrip(22, 25), 25);
   check('best grip right only', AWGS.bestGrip(22, null), 22);

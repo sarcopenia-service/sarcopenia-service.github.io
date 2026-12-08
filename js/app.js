@@ -821,8 +821,7 @@
     if (key === 'sppb') {
       var band = AWGS.sppbBand(a.sppb);
       if (!band) return null;
-      if (band === 'good') return { tone: 'ok', text: t('interpSppbGood') };
-      return { tone: 'bad', text: t('interpSppbLow') + (band === 'low_severe' ? ' ' + t('interpSppbSevere') : '') };
+      return { tone: band === 'high' ? 'ok' : band === 'moderate' ? 'warn' : 'bad', text: t('sppbBand_' + band) };
     }
     return null;
   }
@@ -905,11 +904,10 @@
       '<p class="muted small">' + esc(sexLabel(sex)) + ' · ' + ageNow + ' ' + esc(t('years')) + ' · ' +
         esc(ageNow >= 65 ? t('ageBand65') : ageNow >= 50 ? t('ageBand50') : t('under50')) + '</p>' +
       '<div class="assess-layout"><form id="assess-form" novalidate>' +
-        '<div class="card"><fieldset><legend>' + esc(t('secBody')) + '</legend><div class="form-grid">' +
+        '<div class="card"><div class="form-grid">' +
           '<div class="field"><label for="f-date">' + esc(t('assessedOn')) + '</label>' +
             '<input id="f-date" name="assessed_on" type="date" required max="' + today() + '" value="' + today() + '"></div>' +
-          numberField('height_cm', t('height') + ' *', { min: 80, max: 250, value: lastHeight }) +
-        '</div></fieldset></div>' +
+        '</div></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secCaseFinding')) + '</legend>' +
           '<h3>' + esc(t('sarcF')) + ' <span id="sarcf-total" class="muted small"></span></h3>' +
@@ -942,6 +940,7 @@
         '<div class="card"><fieldset><legend>' + esc(t('secMass')) + '</legend>' +
           '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secMassHint')) + '</p>' +
           '<div class="form-grid">' +
+            numberField('height_cm', t('height') + ' *', { min: 80, max: 250, value: lastHeight }) +
             numberField('weight_kg', t('weight') + ' *', { min: 10, max: 300 }) +
             numberField('bmi', t('bmiInput') + ' *', { min: 5, max: 80, hint: t('bmiHint') }) +
             numberField('smm_kg', t('smm') + ' *', { min: 1, max: 100 }) +
@@ -953,7 +952,7 @@
           '</div>' +
           '<p id="mass-out" class="test-out"></p>' +
           '<h3 style="margin-top:14px">' + esc(t('bodyBalance')) + ' *</h3>' +
-          '<div class="form-grid">' +
+          '<div class="form-stack">' +
             BALANCE_FIELDS.map(function (b) {
               return '<div class="field"><label for="f-' + b[0] + '">' + esc(t(b[1])) + '</label>' +
                 '<select id="f-' + b[0] + '" name="' + b[0] + '"><option value="">' + esc(t('choose')) + '</option>' +
@@ -964,7 +963,6 @@
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
-          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secPerformanceHint')) + '</p>' +
           '<div class="test-block">' +
             numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('stsHint') + ' · ' + t('cutoff') + ' ≥ ' + c.chairStand }) +
             '<p id="sts-out" class="test-out"></p></div>' +

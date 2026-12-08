@@ -125,11 +125,10 @@
     return s;
   }
 
-  // SPPB total: 10-12 good lower-extremity function; <= 9 low physical performance;
-  // <= 8 also meets the EWGSOP2 severe-sarcopenia criterion.
+  // SPPB function level: 0-6 low, 7-9 moderate, 10-12 high.
   function sppbBand(total) {
     if (total === null || total === undefined) return null;
-    return total >= 10 ? 'good' : total === 9 ? 'low' : 'low_severe';
+    return total >= 10 ? 'high' : total >= 7 ? 'moderate' : 'low';
   }
 
   // Five-times sit-to-stand normative mean time by age decade (Bohannon 2006).

@@ -369,3 +369,7 @@ details summary { cursor: pointer; }
   .card { box-shadow: none; border-color: #ccc; break-inside: avoid; }
   .container { padding: 0; max-width: none; }
 }
+
+/* One field per row (e.g. InBody Body Balance Evaluation) */
+.form-stack { display: grid; grid-template-columns: minmax(0, 420px); gap: 12px; }
+.interp.warn { color: var(--warn); }
