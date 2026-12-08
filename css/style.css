@@ -414,3 +414,9 @@ details summary { cursor: pointer; }
 @media (max-width: 640px) {
   .sarcf-row .segctl { width: 100%; }
 }
+
+/* SARC-F, final layout: name and question on top, three equal buttons across the full
+   width underneath, the same on every screen size. Overrides the earlier row layout. */
+.sarcf-row { flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 0; }
+.sarcf-row .segctl { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.sarcf-row .segctl span { text-align: center; padding: 10px 6px; white-space: normal; }

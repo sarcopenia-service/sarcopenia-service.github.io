@@ -26,6 +26,7 @@
 - ประเภทการประเมิน `visit_type`: initial (มี SARC-F, InBody บังคับ) / reassessment (ไม่มี SARC-F, InBody optional) ค่าเริ่มต้นเลือกจากว่าผู้ป่วยเคยประเมินแล้วหรือยัง; เลขหัวข้อในฟอร์มนับด้วย CSS counter
 - `schema.sql` ต้อง idempotent เสมอ เพราะผู้ใช้อัปเดตฐานข้อมูลด้วยการรันทั้งไฟล์ซ้ำ
 - `tests/ui.html` สร้างจาก `index.html` (เปลี่ยน path และใช้ `tests/mock-supabase.js`) ถ้าแก้ index.html ต้องแก้ตามด้วย
+- แก้ CSS/JS แล้วต้องเปลี่ยนเลข `?v=` ใน index.html ทุกครั้ง (กันเบราว์เซอร์ใช้ไฟล์เก่าจากแคช)
 
 ## Run
 - `powershell -ExecutionPolicy Bypass -File serve.ps1` แล้วเปิด http://localhost:8080 (มีใน `.claude/launch.json`)
