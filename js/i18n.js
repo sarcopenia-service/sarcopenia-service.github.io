@@ -265,12 +265,14 @@
       trend: 'แนวโน้ม',
       disclaimer: 'ผลนี้ใช้ประกอบการตัดสินใจทางคลินิกเท่านั้น ไม่ใช่การวินิจฉัยแทนแพทย์',
       sarcFItems: [
-        { q: 'ความแข็งแรง: ยกหรือถือของหนัก 4.5 กก. ลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้'] },
-        { q: 'การเดิน: เดินข้ามห้องลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก ต้องใช้อุปกรณ์ช่วย หรือทำไม่ได้'] },
-        { q: 'การลุกจากเก้าอี้: ลุกจากเก้าอี้หรือเตียงลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้ถ้าไม่มีคนช่วย'] },
-        { q: 'การขึ้นบันได: ขึ้นบันได 10 ขั้นลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้'] },
-        { q: 'การหกล้ม: ในปีที่ผ่านมาหกล้มกี่ครั้ง', o: ['ไม่เคย', '1–3 ครั้ง', '4 ครั้งขึ้นไป'] }
+        { n: 'Strength', q: 'ยกหรือถือของหนัก 4.5 กก. ลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้'], s: ['ไม่ลำบาก', 'บ้าง', 'มาก / ทำไม่ได้'] },
+        { n: 'Assistance in walking', q: 'เดินข้ามห้องลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก ต้องใช้อุปกรณ์ช่วย หรือทำไม่ได้'], s: ['ไม่ลำบาก', 'บ้าง', 'มาก / ใช้อุปกรณ์'] },
+        { n: 'Rise from a chair', q: 'ลุกจากเก้าอี้หรือเตียงลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้ถ้าไม่มีคนช่วย'], s: ['ไม่ลำบาก', 'บ้าง', 'มาก / ต้องมีคนช่วย'] },
+        { n: 'Climb stairs', q: 'ขึ้นบันได 10 ขั้นลำบากแค่ไหน', o: ['ไม่ลำบาก', 'ลำบากบ้าง', 'ลำบากมาก หรือทำไม่ได้'], s: ['ไม่ลำบาก', 'บ้าง', 'มาก / ทำไม่ได้'] },
+        { n: 'Falls', q: 'ในปีที่ผ่านมาหกล้มกี่ครั้ง', o: ['ไม่เคย', '1–3 ครั้ง', '4 ครั้งขึ้นไป'], s: ['ไม่เคย', '1–3 ครั้ง', '≥ 4 ครั้ง'] }
       ],
+      sarcfPositive: 'ผลบวก (≥ 4)',
+      sarcfNegative: 'ผลลบ',
       results: {
         incomplete: 'ข้อมูลยังไม่พอ',
         not_applicable: 'ไม่อยู่ในเกณฑ์อายุ (ต่ำกว่า 50 ปี)',
@@ -573,12 +575,14 @@
       trend: 'Trend',
       disclaimer: 'Supports clinical decision-making only; not a substitute for medical diagnosis.',
       sarcFItems: [
-        { q: 'Strength: difficulty lifting and carrying 4.5 kg', o: ['None', 'Some', 'A lot or unable'] },
-        { q: 'Assistance in walking: difficulty walking across a room', o: ['None', 'Some', 'A lot, uses aids, or unable'] },
-        { q: 'Rise from a chair: difficulty transferring from a chair or bed', o: ['None', 'Some', 'A lot or unable without help'] },
-        { q: 'Climb stairs: difficulty climbing a flight of 10 stairs', o: ['None', 'Some', 'A lot or unable'] },
-        { q: 'Falls: number of falls in the past year', o: ['None', '1–3 falls', '4 or more falls'] }
+        { n: 'Strength', q: 'Difficulty lifting and carrying 4.5 kg', o: ['None', 'Some', 'A lot or unable'], s: ['None', 'Some', 'A lot / unable'] },
+        { n: 'Assistance in walking', q: 'Difficulty walking across a room', o: ['None', 'Some', 'A lot, uses aids, or unable'], s: ['None', 'Some', 'A lot / aids'] },
+        { n: 'Rise from a chair', q: 'Difficulty transferring from a chair or bed', o: ['None', 'Some', 'A lot or unable without help'], s: ['None', 'Some', 'A lot / needs help'] },
+        { n: 'Climb stairs', q: 'Difficulty climbing a flight of 10 stairs', o: ['None', 'Some', 'A lot or unable'], s: ['None', 'Some', 'A lot / unable'] },
+        { n: 'Falls', q: 'Number of falls in the past year', o: ['None', '1–3 falls', '4 or more falls'], s: ['None', '1–3', '≥ 4'] }
       ],
+      sarcfPositive: 'Positive (≥ 4)',
+      sarcfNegative: 'Negative',
       results: {
         incomplete: 'Insufficient data',
         not_applicable: 'Outside age range (under 50)',

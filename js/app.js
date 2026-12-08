@@ -902,15 +902,18 @@
         '</div></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secCaseFinding')) + '</legend>' +
-          '<h3>' + esc(t('sarcF')) + ' <span id="sarcf-total" class="muted small"></span></h3>' +
-          AWGS.SARC_F_ITEMS.map(function (k, i) {
-            return '<div class="sarcf-item" role="radiogroup" aria-label="' + esc(items[i].q) + '">' +
-              '<div class="sarcf-q">' + esc(items[i].q) + '</div><div class="seg">' +
-              items[i].o.map(function (label, score) {
-                return '<label><input type="radio" name="' + k + '" value="' + score + '">' +
-                  '<span class="pts">' + score + '</span><span>' + esc(label) + '</span></label>';
-              }).join('') + '</div></div>';
-          }).join('') +
+          '<div class="sarcf-head"><h3>' + esc(t('sarcF')) + '</h3><span id="sarcf-total"></span></div>' +
+          // One row per item: name + question on the left, a joined 0/1/2 control on the right.
+          '<ol class="sarcf-list">' + AWGS.SARC_F_ITEMS.map(function (k, i) {
+            return '<li class="sarcf-row">' +
+              '<div class="sarcf-text"><span class="sarcf-name">' + esc(items[i].n) + '</span>' +
+                '<span class="sarcf-q">' + esc(items[i].q) + '</span></div>' +
+              '<div class="segctl" role="radiogroup" aria-label="' + esc(items[i].n) + '">' +
+              items[i].s.map(function (label, score) {
+                return '<label title="' + esc(score + ' = ' + items[i].o[score]) + '"><input type="radio" name="' + k + '" value="' + score + '">' +
+                  '<span><b>' + score + '</b> ' + esc(label) + '</span></label>';
+              }).join('') + '</div></li>';
+          }).join('') + '</ol>' +
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
@@ -990,7 +993,10 @@
       var age = patientAge(p, a.assessed_on);
       var r = AWGS.evaluate(sex, age, a);
       var cc = cutoffsFor(age);
-      document.getElementById('sarcf-total').textContent = r.sarcF === null ? '' : '= ' + r.sarcF + ' / 10';
+      var totalEl = document.getElementById('sarcf-total');
+      totalEl.className = r.sarcF === null ? '' : 'badge ' + (r.sarcF >= AWGS.SCREEN.sarcF ? 'bad' : 'ok');
+      totalEl.textContent = r.sarcF === null ? ''
+        : r.sarcF + ' / 10 · ' + (r.sarcF >= AWGS.SCREEN.sarcF ? t('sarcfPositive') : t('sarcfNegative'));
       var massOut = [];
       if (a.asm_kg !== null) massOut.push('ASM ' + a.asm_kg.toFixed(2) + ' ' + t('kg'));
       if (r.asmi !== null) massOut.push('ASMI ' + r.asmi.toFixed(2) + ' (' + t('cutoff') + ' < ' + cc.asmi.BIA[sex] + ')');

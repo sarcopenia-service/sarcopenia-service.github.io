@@ -373,3 +373,30 @@ details summary { cursor: pointer; }
 /* One field per row (e.g. InBody Body Balance Evaluation) */
 .form-stack { display: grid; grid-template-columns: minmax(0, 420px); gap: 12px; }
 .interp.warn { color: var(--warn); }
+
+/* SARC-F: compact rows with a joined 0 / 1 / 2 control */
+.sarcf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.sarcf-head h3 { margin: 0; }
+.sarcf-list { list-style: none; margin: 0; padding: 0; counter-reset: sarcf; }
+.sarcf-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--border); counter-increment: sarcf; }
+.sarcf-row:first-child { border-top: 0; }
+.sarcf-text { display: flex; flex-direction: column; min-width: 0; }
+.sarcf-name { font-weight: 600; font-size: .95rem; }
+.sarcf-name::before { content: counter(sarcf) ". "; color: var(--muted); font-weight: 500; }
+.sarcf-text .sarcf-q { color: var(--muted); font-size: .85rem; font-weight: 400; margin: 0; }
+.segctl { display: inline-flex; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.segctl label { position: relative; cursor: pointer; }
+.segctl label + label { border-left: 1px solid var(--border); }
+.segctl input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; pointer-events: none; }
+.segctl span { display: block; padding: 7px 12px; font-size: .85rem; white-space: nowrap; color: var(--text); }
+.segctl b { color: var(--muted); font-weight: 600; margin-right: 2px; }
+.segctl label:hover span { background: var(--surface-2); }
+.segctl input:checked + span { background: var(--accent); color: var(--accent-text); }
+.segctl input:checked + span b { color: inherit; }
+.segctl input:focus-visible + span { outline: 3px solid var(--accent-soft); outline-offset: -3px; }
+@media (max-width: 640px) {
+  .sarcf-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .segctl { display: flex; }
+  .segctl label { flex: 1; }
+  .segctl span { text-align: center; padding: 8px 4px; white-space: normal; }
+}
