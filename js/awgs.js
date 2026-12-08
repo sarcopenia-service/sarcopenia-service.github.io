@@ -1,22 +1,48 @@
-// Sarcopenia classification per Asian Working Group for Sarcopenia (AWGS) 2019.
-// Chen LK et al. J Am Med Dir Assoc. 2020;21(3):300-307.e2.
+// Sarcopenia classification per Asian Working Group for Sarcopenia (AWGS) 2025.
+// Chen LK, et al. A focus shift from sarcopenia to muscle health in the Asian Working Group
+// for Sarcopenia 2025 Consensus Update. Nat Aging. 2025;5(11):2164-2175.
+//
+// Key points of AWGS 2025 used here:
+//   - Applies from age 50, with separate cut-offs for 50-64 and 65+.
+//   - Screen (SARC-F, calf circumference, SARC-CalF, finger-ring test) -> handgrip strength.
+//   - Sarcopenia = low grip strength + low muscle mass (DXA or BIA; ASM/height^2 or ASM/BMI).
+//   - Physical performance (chair stand, gait speed, SPPB) is an outcome, not part of the diagnosis.
 // Pure functions only (no DOM) so the logic can be tested on its own.
 (function (root) {
   'use strict';
 
+  // Cut-offs by age band. A value strictly below a "less than" cut-off is low;
+  // chair stand and SPPB use "or more" / "or less" as noted.
   var CUTOFFS = {
-    calf: { M: 34, F: 33 },          // cm, case finding: below = positive
-    sarcF: 4,                        // SARC-F total >= 4 = positive
-    sarcCalF: 11,                    // SARC-CalF >= 11 = positive
-    grip: { M: 28, F: 18 },          // kg, below = low muscle strength
-    chairStand: 12,                  // s, five-time chair stand >= 12 = low performance
-    gaitSpeed: 1.0,                  // m/s, 6-m usual gait speed < 1.0 = low performance
-    sppb: 9,                         // SPPB <= 9 = low performance
-    asmi: {                          // kg/m2, below = low muscle mass
-      DXA: { M: 7.0, F: 5.4 },
-      BIA: { M: 7.0, F: 5.7 }
+    '50-64': {
+      grip: { M: 34, F: 20 },                  // kg, below = low strength
+      asmi: { DXA: { M: 7.2, F: 5.5 }, BIA: { M: 7.6, F: 5.7 } },       // ASM/height^2, kg/m2
+      asmBmi: { DXA: { M: 0.80, F: 0.55 }, BIA: { M: 0.90, F: 0.63 } }, // ASM/BMI
+      chairStand: 10,                          // s, >= = low performance
+      gaitSpeed: 1.2,                          // m/s, below = low performance
+      sppb: null                               // not set for 50-64
+    },
+    '65+': {
+      grip: { M: 28, F: 18 },
+      asmi: { DXA: { M: 7.0, F: 5.4 }, BIA: { M: 7.0, F: 5.7 } },
+      asmBmi: { DXA: { M: 0.73, F: 0.52 }, BIA: { M: 0.83, F: 0.57 } },
+      chairStand: 12,
+      gaitSpeed: 1.0,
+      sppb: 9                                  // <= = low performance
     }
   };
+
+  var SCREEN = {
+    calf: { M: 34, F: 33 },   // cm, below = positive
+    sarcF: 4,                 // total >= 4 = positive
+    sarcCalF: 11              // total >= 11 = positive
+  };
+
+  // Smallest change that matters clinically when retesting outcomes.
+  var MEANINGFUL_CHANGE = { chairStand: 2.3, gaitSpeed: 0.1, sppb: 1 };
+
+  // Daily protein target (g/kg/day) by age.
+  var PROTEIN = { under65: { min: 1.6, max: null }, over65: { min: 1.2, max: 1.59 } };
 
   var SARC_F_ITEMS = ['sarcf_strength', 'sarcf_assist', 'sarcf_rise', 'sarcf_climb', 'sarcf_falls'];
 
@@ -24,6 +50,12 @@
     if (v === null || v === undefined || v === '') return null;
     var n = Number(v);
     return isFinite(n) ? n : null;
+  }
+
+  function round(v, digits) {
+    if (v === null) return null;
+    var f = Math.pow(10, digits);
+    return Math.round(v * f) / f;
   }
 
   function ageOn(birthDate, onDate) {
@@ -36,10 +68,17 @@
     return age;
   }
 
+  function band(age) {
+    if (age === null || age === undefined) return null;
+    if (age >= 65) return '65+';
+    if (age >= 50) return '50-64';
+    return 'under50';
+  }
+
   function bmi(weightKg, heightCm) {
     var w = num(weightKg), h = num(heightCm);
     if (!w || !h) return null;
-    return Math.round((w / Math.pow(h / 100, 2)) * 10) / 10;
+    return round(w / Math.pow(h / 100, 2), 1);
   }
 
   // Returns the SARC-F total, or null unless all five items are answered.
@@ -53,55 +92,85 @@
     return total;
   }
 
-  // sex: 'M' | 'F'. a: assessment measurements (see supabase/schema.sql).
-  function evaluate(sex, a) {
+  // Protein target in g/day for a body weight, or null without weight.
+  function proteinGrams(age, weightKg) {
+    var w = num(weightKg);
+    if (!w || age === null || age === undefined) return null;
+    var p = age >= 65 ? PROTEIN.over65 : PROTEIN.under65;
+    return { min: Math.round(p.min * w), max: p.max === null ? null : Math.round(p.max * w) };
+  }
+
+  // sex: 'M' | 'F'. age: years at the assessment date. a: measurements (see supabase/schema.sql).
+  function evaluate(sex, age, a) {
+    var b = band(age);
+    var c = CUTOFFS[b] || null;
     var r = {
+      criteria: 'AWGS2025',
+      band: b,
       sarcF: sarcFTotal(a),
       sarcCalF: null,
       lowCalf: null,
-      caseFinding: null,       // true = positive, false = negative, null = not done
+      fingerRingGap: a.finger_ring_gap === true ? true : a.finger_ring_gap === false ? false : null,
+      caseFinding: null,      // true = positive, false = negative, null = not done
       lowStrength: null,
-      lowPerformance: null,
       lowMass: null,
+      asmi: null,             // ASM/height^2 (entered, or derived from ASM and height)
+      asmBmi: null,           // ASM/BMI (derived from ASM, weight and height)
+      lowChairStand: null,
+      lowGaitSpeed: null,
+      lowSppb: null,
+      lowPerformance: null,   // outcome only; does not change the result
       result: 'incomplete'
     };
 
+    // Screening
     var calf = num(a.calf_cm);
-    if (calf !== null) r.lowCalf = calf < CUTOFFS.calf[sex];
+    if (calf !== null) r.lowCalf = calf < SCREEN.calf[sex];
     if (r.sarcF !== null && r.lowCalf !== null) r.sarcCalF = r.sarcF + (r.lowCalf ? 10 : 0);
+    var screens = [];
+    if (r.lowCalf !== null) screens.push(r.lowCalf);
+    if (r.sarcF !== null) screens.push(r.sarcF >= SCREEN.sarcF);
+    if (r.sarcCalF !== null) screens.push(r.sarcCalF >= SCREEN.sarcCalF);
+    if (r.fingerRingGap !== null) screens.push(r.fingerRingGap);
+    if (screens.length) r.caseFinding = screens.indexOf(true) !== -1;
 
-    var findings = [];
-    if (r.lowCalf !== null) findings.push(r.lowCalf);
-    if (r.sarcF !== null) findings.push(r.sarcF >= CUTOFFS.sarcF);
-    if (r.sarcCalF !== null) findings.push(r.sarcCalF >= CUTOFFS.sarcCalF);
-    if (findings.length) r.caseFinding = findings.indexOf(true) !== -1;
+    // Muscle mass indices
+    var height = num(a.height_cm), asm = num(a.asm_kg), bodyMass = bmi(a.weight_kg, a.height_cm);
+    r.asmi = num(a.asmi);
+    if (r.asmi === null && asm !== null && height) r.asmi = round(asm / Math.pow(height / 100, 2), 2);
+    if (asm !== null && bodyMass) r.asmBmi = round(asm / bodyMass, 2);
+
+    if (b === null) return r;                      // age unknown: cut-offs cannot be chosen
+    if (b === 'under50') { r.result = 'not_applicable'; return r; }
 
     var grip = num(a.grip_kg);
-    if (grip !== null) r.lowStrength = grip < CUTOFFS.grip[sex];
+    if (grip !== null) r.lowStrength = grip < c.grip[sex];
 
+    var method = a.asm_method;
+    if (c.asmi[method]) {
+      var massFlags = [];
+      if (r.asmi !== null) massFlags.push(r.asmi < c.asmi[method][sex]);
+      if (r.asmBmi !== null) massFlags.push(r.asmBmi < c.asmBmi[method][sex]);
+      if (massFlags.length) r.lowMass = massFlags.indexOf(true) !== -1;
+    }
+
+    // Physical performance (outcome measures)
     var chair = num(a.chair_stand_s), gait = num(a.gait_speed_ms), sppb = num(a.sppb);
-    var perf = [];
-    if (chair !== null) perf.push(chair >= CUTOFFS.chairStand);
-    if (gait !== null) perf.push(gait < CUTOFFS.gaitSpeed);
-    if (sppb !== null) perf.push(sppb <= CUTOFFS.sppb);
+    if (chair !== null) r.lowChairStand = chair >= c.chairStand;
+    if (gait !== null) r.lowGaitSpeed = gait < c.gaitSpeed;
+    if (sppb !== null && c.sppb !== null) r.lowSppb = sppb <= c.sppb;
+    var perf = [r.lowChairStand, r.lowGaitSpeed, r.lowSppb].filter(function (v) { return v !== null; });
     if (perf.length) r.lowPerformance = perf.indexOf(true) !== -1;
 
-    var asmi = num(a.asmi), method = a.asm_method;
-    if (asmi !== null && CUTOFFS.asmi[method]) r.lowMass = asmi < CUTOFFS.asmi[method][sex];
-
-    var weak = r.lowStrength === true, slow = r.lowPerformance === true;
-    var functionTested = r.lowStrength !== null || r.lowPerformance !== null;
-
-    if (r.lowMass !== null) {
-      if (!r.lowMass) r.result = 'no_sarcopenia';
-      else if (weak && slow) r.result = 'severe';
-      else if (weak || slow) r.result = 'sarcopenia';
-      else if (functionTested) r.result = 'low_mass_only';
-      else r.result = 'incomplete';
-    } else if (weak || slow) {
-      r.result = 'possible';
-    } else if (functionTested) {
-      r.result = 'no_sarcopenia';
+    // Diagnosis: grip strength first, then muscle mass.
+    if (r.lowStrength === true) {
+      if (r.lowMass === true) r.result = 'sarcopenia';
+      else if (r.lowMass === false) r.result = 'low_strength_only';
+      else r.result = 'possible';
+    } else if (r.lowStrength === false) {
+      if (r.lowMass === true) r.result = 'low_mass_only';
+      else if (r.caseFinding === true) r.result = 'at_risk';
+      else r.result = 'no_sarcopenia';
     } else if (r.caseFinding === true) {
       r.result = 'needs_assessment';
     } else if (r.caseFinding === false) {
@@ -112,10 +181,15 @@
 
   root.AWGS = {
     CUTOFFS: CUTOFFS,
+    SCREEN: SCREEN,
+    MEANINGFUL_CHANGE: MEANINGFUL_CHANGE,
+    PROTEIN: PROTEIN,
     SARC_F_ITEMS: SARC_F_ITEMS,
     ageOn: ageOn,
+    band: band,
     bmi: bmi,
     sarcFTotal: sarcFTotal,
+    proteinGrams: proteinGrams,
     evaluate: evaluate
   };
 })(typeof window !== 'undefined' ? window : globalThis);

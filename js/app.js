@@ -25,7 +25,7 @@
   var renderSeq = 0;       // bumps on every render so slow requests can't paint over a newer page
   var charts = [];
 
-  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'calf_cm', 'grip_kg', 'chair_stand_s', 'gait_speed_ms', 'sppb', 'asmi'];
+  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'calf_cm', 'grip_kg', 'asm_kg', 'asmi', 'chair_stand_s', 'gait_speed_ms', 'sppb'];
 
   // Helpers ------------------------------------------------------------------
 
@@ -399,8 +399,9 @@
             '<label><input type="radio" name="sex" value="M" required' + (p.sex === 'M' ? ' checked' : '') + '> ' + esc(t('male')) + '</label>' +
             '<label><input type="radio" name="sex" value="F"' + (p.sex === 'F' ? ' checked' : '') + '> ' + esc(t('female')) + '</label>' +
           '</div></div>' +
-          '<div class="field"><label for="f-birth">' + esc(t('birthDate')) + '</label>' +
-            '<input id="f-birth" name="birth_date" type="date" max="' + today() + '" value="' + esc(p.birth_date) + '"></div>' +
+          '<div class="field"><label for="f-birth">' + esc(t('birthDate')) + ' *</label>' +
+            '<input id="f-birth" name="birth_date" type="date" required max="' + today() + '" value="' + esc(p.birth_date) + '">' +
+            '<span class="hint">' + esc(t('birthDateHint')) + '</span></div>' +
           '<div class="field"><label for="f-phone">' + esc(t('phone')) + '</label>' +
             '<input id="f-phone" name="phone" type="tel" maxlength="30" value="' + esc(p.phone) + '"></div>' +
         '</div>' +
@@ -416,6 +417,7 @@
       e.preventDefault();
       var btn = form.querySelector('button[type=submit]');
       var errEl = document.getElementById('form-error');
+      if (!form.checkValidity()) return form.reportValidity();
       var payload = {
         code: form.code.value.trim(),
         display_name: form.display_name.value.trim() || null,
@@ -500,17 +502,23 @@
       });
     });
 
-    drawTrends(p.sex, list.slice().reverse());
+    drawTrends(p, list.slice().reverse());
   }
 
-  function drawTrends(sex, chronological) {
+  // Cut-offs for a patient's age band; 65+ when the age is unknown or under 50 (charts only).
+  function cutoffsFor(age) {
+    return AWGS.CUTOFFS[AWGS.band(age)] || AWGS.CUTOFFS['65+'];
+  }
+
+  function drawTrends(p, chronological) {
     if (typeof Chart === 'undefined') return;
-    var C = AWGS.CUTOFFS;
+    var sex = p.sex, c = cutoffsFor(AWGS.ageOn(p.birth_date));
     var metrics = [
-      { key: 'grip_kg', label: t('grip'), cutoff: C.grip[sex] },
-      { key: 'calf_cm', label: t('calf'), cutoff: C.calf[sex] },
-      { key: 'chair_stand_s', label: t('chairStand'), cutoff: C.chairStand },
-      { key: 'gait_speed_ms', label: t('gaitSpeed'), cutoff: C.gaitSpeed }
+      { key: 'grip_kg', label: t('grip'), cutoff: c.grip[sex] },
+      { key: 'calf_cm', label: t('calf'), cutoff: AWGS.SCREEN.calf[sex] },
+      { key: 'chair_stand_s', label: t('chairStand'), cutoff: c.chairStand },
+      { key: 'gait_speed_ms', label: t('gaitSpeed'), cutoff: c.gaitSpeed },
+      { key: 'sppb', label: t('sppb'), cutoff: c.sppb }
     ];
     var css = getComputedStyle(document.documentElement);
     var accent = css.getPropertyValue('--accent').trim();
@@ -527,17 +535,17 @@
       wrap.innerHTML = '<h3>' + esc(m.label) + '</h3><div class="chart-box"><canvas></canvas></div>';
       box.appendChild(wrap);
       var labels = pts.map(function (a) { return fmtDate(a.assessed_on); });
+      var datasets = [
+        { label: m.label, data: pts.map(function (a) { return Number(a[m.key]); }),
+          borderColor: accent, backgroundColor: accent, borderWidth: 2, pointRadius: 4, tension: 0 }
+      ];
+      if (m.cutoff !== null) {
+        datasets.push({ label: t('cutoff'), data: pts.map(function () { return m.cutoff; }),
+          borderColor: bad, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0 });
+      }
       charts.push(new Chart(wrap.querySelector('canvas'), {
         type: 'line',
-        data: {
-          labels: labels,
-          datasets: [
-            { label: m.label, data: pts.map(function (a) { return Number(a[m.key]); }),
-              borderColor: accent, backgroundColor: accent, borderWidth: 2, pointRadius: 4, tension: 0 },
-            { label: t('cutoff'), data: pts.map(function () { return m.cutoff; }),
-              borderColor: bad, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0 }
-          ]
-        },
+        data: { labels: labels, datasets: datasets },
         options: {
           responsive: true, maintainAspectRatio: false, animation: false,
           plugins: { legend: { labels: { color: muted, boxWidth: 12 } } },
@@ -564,39 +572,63 @@
       var checked = form.querySelector('input[name="' + k + '"]:checked');
       a[k] = checked ? Number(checked.value) : null;
     });
+    a.finger_ring_gap = form.finger_ring_gap.value === '' ? null : form.finger_ring_gap.value === '1';
     a.asm_method = form.asm_method.value || null;
-    if (!a.asm_method || a.asmi === null) { a.asm_method = null; a.asmi = null; }
+    if (!a.asm_method) { a.asm_kg = null; a.asmi = null; }
+    if (a.asm_kg === null && a.asmi === null) a.asm_method = null;
     a.notes = form.notes.value.trim() || null;
     return a;
   }
 
-  function flagRow(label, state, detail) {
+  function flagRow(label, state, detail, words) {
+    words = words || [t('low'), t('normal')];
     var cls = state === null ? 'flag-na' : state ? 'flag-low' : 'flag-ok';
-    var text = state === null ? t('notDone') : state ? t('low') : t('normal');
+    var text = state === null ? t('notDone') : state ? words[0] : words[1];
     return '<li><span>' + esc(label) + (detail ? ' <span class="muted small">' + esc(detail) + '</span>' : '') + '</span>' +
       '<span class="' + cls + '">' + esc(text) + '</span></li>';
   }
 
-  // Section heading without its "1. " number, e.g. 'secStrength' -> 'Muscle strength'.
+  // Section heading without its "1. " number, e.g. 'secStrength' -> 'Grip strength'.
   function sectionName(key) { return t(key).replace(/^\d\.\s*/, ''); }
 
-  function resultPanel(a, r, result) {
-    var cf = r.caseFinding === null ? '<span class="flag-na">' + esc(t('notDone')) + '</span>'
-      : r.caseFinding ? '<span class="flag-low">' + esc(t('positive')) + '</span>'
-      : '<span class="flag-ok">' + esc(t('negative')) + '</span>';
-    var cfDetail = [];
-    if (r.sarcF !== null) cfDetail.push('SARC-F ' + r.sarcF);
-    if (r.sarcCalF !== null) cfDetail.push('SARC-CalF ' + r.sarcCalF);
-    return '<div class="muted small">' + esc(t('liveResult')) + '</div>' +
-      '<div class="result-title ' + tone(result) + '">' + esc(t('results')[result]) + '</div>' +
+  var RX_RESULTS =['at_risk', 'possible', 'low_strength_only', 'low_mass_only', 'sarcopenia', 'severe'];
+
+  // Exercise and nutrition guidance (AWGS 2025 / ICFSR), with protein grams when weight is known.
+  function prescription(age, weightKg) {
+    var grams = AWGS.proteinGrams(age, weightKg);
+    var protein = (age !== null && age >= 65 ? t('protein65') : t('protein64')) +
+      (grams ? ' · ' + t('proteinFor').replace('{w}', weightKg).replace('{g}', grams.min + (grams.max ? '–' + grams.max : '+')) : '');
+    return '<details class="rx"><summary>' + esc(t('rxTitle')) + '</summary>' +
+      '<p class="small muted">' + esc(t('rxIntro')) + '</p>' +
+      '<dl class="rx-list">' + t('rx').map(function (row) {
+        return '<dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1]) + '</dd>';
+      }).join('') + '<dt>' + esc(t('rxProtein')) + '</dt><dd>' + esc(protein) + '</dd></dl>' +
+      '<h4>' + esc(t('rxSafetyTitle')) + '</h4><ul class="small">' + t('rxSafety').map(function (s) {
+        return '<li>' + esc(s) + '</li>';
+      }).join('') + '</ul></details>';
+  }
+
+  function resultPanel(a, r, result, age) {
+    var screenDetail = [];
+    if (r.sarcF !== null) screenDetail.push('SARC-F ' + r.sarcF);
+    if (r.sarcCalF !== null) screenDetail.push('SARC-CalF ' + r.sarcCalF);
+    if (r.fingerRingGap !== null) screenDetail.push(t('fingerRingShort') + ' ' + (r.fingerRingGap ? '+' : '−'));
+    var massDetail = [];
+    if (a.asm_method) massDetail.push(a.asm_method);
+    if (r.asmi !== null) massDetail.push('ASMI ' + r.asmi.toFixed(2));
+    if (r.asmBmi !== null) massDetail.push('ASM/BMI ' + r.asmBmi.toFixed(2));
+    var bandText = r.band === '65+' ? t('ageBand65') : r.band === '50-64' ? t('ageBand50') : '';
+    return '<div class="muted small">' + esc(t('liveResult')) + (bandText ? ' · ' + esc(bandText) : '') + '</div>' +
+      '<div class="result-title ' + tone(result) + '">' + esc(t('results')[result] || result) + '</div>' +
       '<ul class="flag-list">' +
-        '<li><span>' + esc(t('caseFinding')) + (cfDetail.length ? ' <span class="muted small">' + esc(cfDetail.join(' · ')) + '</span>' : '') + '</span>' + cf + '</li>' +
-        flagRow(sectionName('secStrength'), r.lowStrength) +
-        flagRow(sectionName('secPerformance'), r.lowPerformance) +
-        flagRow(sectionName('secMass'), r.lowMass, a.asm_method || '') +
+        flagRow(t('flagScreen'), r.caseFinding, screenDetail.join(' · '), [t('positive'), t('negative')]) +
+        flagRow(t('flagGrip'), r.lowStrength, a.grip_kg !== null && a.grip_kg !== undefined ? a.grip_kg + ' ' + t('kg') : '') +
+        flagRow(t('flagMass'), r.lowMass, massDetail.join(' · ')) +
+        flagRow(t('flagPerf'), r.lowPerformance) +
       '</ul>' +
       '<h3 style="margin-top:14px">' + esc(t('recommendation')) + '</h3>' +
-      '<p class="small" style="margin:0">' + esc(t('advice')[result]) + '</p>' +
+      '<p class="small" style="margin:0">' + esc(t('advice')[result] || '') + '</p>' +
+      (RX_RESULTS.indexOf(result) !== -1 ? prescription(age, a.weight_kg) : '') +
       '<p class="muted small" style="margin:12px 0 0">' + esc(t('disclaimer')) + '</p>';
   }
 
@@ -611,14 +643,24 @@
     if (results[0].error) throw results[0].error;
     var p = results[0].data;
     if (!p) return showError(t('notFound'));
-    var lastHeight = results[1].data && results[1].data[0] ? results[1].data[0].height_cm : null;
-    var C = AWGS.CUTOFFS, sex = p.sex;
-    var items = t('sarcFItems');
+    var back = '<a class="back-link" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>';
 
-    main.innerHTML =
-      '<a class="back-link" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>' +
+    // AWGS 2025 cut-offs depend on age, so a birth date is required.
+    if (!p.birth_date) {
+      main.innerHTML = back + '<div class="card stack"><p>' + esc(t('needBirthDate')) + '</p>' +
+        '<a class="btn" href="#/patient/' + esc(p.id) + '/edit">' + esc(t('addBirthDate')) + '</a></div>';
+      return;
+    }
+
+    var lastHeight = results[1].data && results[1].data[0] ? results[1].data[0].height_cm : null;
+    var sex = p.sex, ageNow = AWGS.ageOn(p.birth_date), c = cutoffsFor(ageNow), S = AWGS.SCREEN;
+    var items = t('sarcFItems');
+    var lt = function (v) { return t('cutoff') + ' < ' + v; };
+
+    main.innerHTML = back +
       '<h1>' + esc(t('newAssessment')) + ' · ' + esc(p.code) + '</h1>' +
-      '<p class="muted small">' + esc(sexLabel(sex)) + (AWGS.ageOn(p.birth_date) !== null ? ' · ' + AWGS.ageOn(p.birth_date) + ' ' + esc(t('years')) : '') + '</p>' +
+      '<p class="muted small">' + esc(sexLabel(sex)) + ' · ' + ageNow + ' ' + esc(t('years')) + ' · ' +
+        esc(ageNow >= 65 ? t('ageBand65') : ageNow >= 50 ? t('ageBand50') : t('under50')) + '</p>' +
       '<div class="assess-layout"><form id="assess-form" novalidate>' +
         '<div class="card"><fieldset><legend>' + esc(t('secBody')) + '</legend><div class="form-grid">' +
           '<div class="field"><label for="f-date">' + esc(t('assessedOn')) + '</label>' +
@@ -639,26 +681,34 @@
               }).join('') + '</div></div>';
           }).join('') +
           '<div class="form-grid" style="margin-top:12px">' +
-            numberField('calf_cm', t('calf'), { min: 10, max: 80, hint: t('cutoff') + ' < ' + C.calf[sex] }) +
+            numberField('calf_cm', t('calf'), { min: 10, max: 80, hint: t('calfHint') + ' · ' + lt(S.calf[sex]) }) +
+            '<div class="field"><label for="f-finger_ring_gap">' + esc(t('fingerRing')) + '</label>' +
+              '<select id="f-finger_ring_gap" name="finger_ring_gap">' +
+                '<option value="">' + esc(t('notDone')) + '</option>' +
+                '<option value="0">' + esc(t('fingerRingNoGap')) + '</option>' +
+                '<option value="1">' + esc(t('fingerRingGap')) + '</option></select>' +
+              '<span class="hint">' + esc(t('fingerRingHint')) + '</span></div>' +
           '</div>' +
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend><div class="form-grid">' +
-          numberField('grip_kg', t('grip'), { min: 0, max: 100, hint: t('gripHint') + ' · ' + t('cutoff') + ' < ' + C.grip[sex] }) +
-        '</div></fieldset></div>' +
-
-        '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + ' <span class="muted small">(' + esc(t('secPerformanceHint')) + ')</span></legend><div class="form-grid">' +
-          numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('cutoff') + ' ≥ ' + C.chairStand }) +
-          numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5, hint: t('cutoff') + ' < ' + C.gaitSpeed.toFixed(1) }) +
-          numberField('sppb', t('sppb'), { step: '1', min: 0, max: 12, hint: t('cutoff') + ' ≤ ' + C.sppb }) +
+          numberField('grip_kg', t('grip'), { min: 0, max: 100, hint: t('gripHint') + ' · ' + lt(c.grip[sex]) }) +
         '</div></fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secMass')) + ' <span class="muted small">(' + esc(t('secMassHint')) + ')</span></legend><div class="form-grid">' +
           '<div class="field"><label for="f-asm_method">' + esc(t('asmMethod')) + '</label>' +
             '<select id="f-asm_method" name="asm_method"><option value="">' + esc(t('asmNone')) + '</option>' +
-            '<option value="DXA">DXA (' + t('cutoff') + ' < ' + C.asmi.DXA[sex] + ')</option>' +
-            '<option value="BIA">BIA (' + t('cutoff') + ' < ' + C.asmi.BIA[sex] + ')</option></select></div>' +
-          numberField('asmi', t('asmi'), { step: '0.01', min: 1, max: 20 }) +
+            '<option value="DXA">DXA</option><option value="BIA">BIA</option></select>' +
+            '<span id="mass-cutoffs" class="hint"></span></div>' +
+          numberField('asm_kg', t('asmKg'), { min: 1, max: 60, hint: t('asmKgHint') }) +
+          numberField('asmi', t('asmi'), { step: '0.01', min: 1, max: 20, hint: t('asmiHint') }) +
+        '</div><p id="mass-out" class="small muted" style="margin:8px 0 0"></p></fieldset></div>' +
+
+        '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
+          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secPerformanceHint')) + '</p><div class="form-grid">' +
+          numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('cutoff') + ' ≥ ' + c.chairStand }) +
+          numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5, hint: lt(c.gaitSpeed.toFixed(1)) }) +
+          numberField('sppb', t('sppb'), { step: '1', min: 0, max: 12, hint: c.sppb === null ? t('sppbNoCutoff') : t('cutoff') + ' ≤ ' + c.sppb }) +
         '</div></fieldset></div>' +
 
         '<div class="card"><div class="field"><label for="f-notes">' + esc(t('notes')) + '</label>' +
@@ -671,16 +721,25 @@
 
     var form = document.getElementById('assess-form');
     var panel = document.getElementById('result-panel');
-    var asmiInput = form.asmi;
 
     function update() {
-      asmiInput.disabled = !form.asm_method.value;
+      var method = form.asm_method.value;
+      form.asm_kg.disabled = !method;
+      form.asmi.disabled = !method;
       var a = readAssessment(form);
-      var r = AWGS.evaluate(sex, a);
+      var age = AWGS.ageOn(p.birth_date, a.assessed_on);
+      var r = AWGS.evaluate(sex, age, a);
+      var cc = cutoffsFor(age);
       var b = AWGS.bmi(a.weight_kg, a.height_cm);
       document.getElementById('bmi-out').textContent = b === null ? '–' : b;
       document.getElementById('sarcf-total').textContent = r.sarcF === null ? '' : '= ' + r.sarcF + ' / 10';
-      panel.innerHTML = resultPanel(a, r, r.result);
+      document.getElementById('mass-cutoffs').textContent = method
+        ? t('cutoff') + ': ASMI < ' + cc.asmi[method][sex] + ' · ASM/BMI < ' + cc.asmBmi[method][sex] : '';
+      var derived = [];
+      if (r.asmi !== null && a.asmi === null) derived.push('ASMI ' + r.asmi.toFixed(2));
+      if (r.asmBmi !== null) derived.push('ASM/BMI ' + r.asmBmi.toFixed(2));
+      document.getElementById('mass-out').textContent = derived.length ? t('derived') + ': ' + derived.join(' · ') : '';
+      panel.innerHTML = resultPanel(a, r, r.result, age);
       return { a: a, r: r };
     }
     form.addEventListener('input', update);
@@ -695,7 +754,8 @@
         return;
       }
       var cur = update();
-      var payload = Object.assign({}, cur.a, { patient_id: p.id, result: cur.r.result });
+      var payload = Object.assign({}, cur.a, { patient_id: p.id, result: cur.r.result, criteria: 'AWGS2025' });
+      if (payload.asm_method && payload.asmi === null) payload.asmi = cur.r.asmi;  // keep the derived ASMI
       var btn = form.querySelector('button[type=submit]');
       btn.disabled = true;
       btn.textContent = t('saving');
@@ -720,20 +780,22 @@
     if (res.error) throw res.error;
     var a = res.data;
     if (!a) return showError(t('notFound'));
-    var p = a.patient, sex = p.sex, C = AWGS.CUTOFFS;
-    var r = AWGS.evaluate(sex, a);
+    var p = a.patient, sex = p.sex, S = AWGS.SCREEN;
     var age = AWGS.ageOn(p.birth_date, a.assessed_on);
+    var r = AWGS.evaluate(sex, age, a);
+    var c = AWGS.CUTOFFS[r.band] || null;
 
-    // screening: label the state positive/negative instead of low/normal.
-    function row(label, value, cutoff, state, screening) {
+    // words: [true label, false label]; defaults to low/normal.
+    function row(label, value, cutoff, state, words) {
+      words = words || [t('low'), t('normal')];
       var cls = state === null || state === undefined ? '' : state ? 'flag-low' : 'flag-ok';
-      var text = state === null || state === undefined ? ''
-        : screening ? (state ? t('positive') : t('negative'))
-        : (state ? t('low') : t('normal'));
+      var text = state === null || state === undefined ? '' : state ? words[0] : words[1];
       return '<tr><td>' + esc(label) + '</td><td class="num">' + dash(value) + '</td>' +
         '<td class="muted small">' + esc(cutoff || '') + '</td><td class="' + cls + '">' + esc(text) + '</td></tr>';
     }
-    var chair = a.chair_stand_s, gait = a.gait_speed_ms;
+    function group(title) { return '<tr class="group"><th colspan="4">' + esc(title) + '</th></tr>'; }
+    var pn = [t('positive'), t('negative')];
+    var m = a.asm_method;
 
     main.innerHTML =
       '<a class="back-link no-print" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>' +
@@ -741,23 +803,31 @@
         '<div class="muted small">' + fmtDate(a.assessed_on) + ' · ' + esc(sexLabel(sex)) + (age !== null ? ' · ' + age + ' ' + esc(t('years')) : '') + '</div></div>' +
         '<div class="actions no-print"><button id="print-btn" class="btn btn-ghost" type="button">' + esc(t('print')) + '</button>' +
         '<button id="delete-assessment" class="btn btn-danger" type="button">' + esc(t('del')) + '</button></div></div>' +
+      (a.criteria === 'AWGS2019' ? '<p class="notice small">' + esc(t('criteria2019Note')) + '</p>' : '') +
       '<div class="assess-layout"><div>' +
-        '<div class="card"><div class="table-wrap"><table><tbody>' +
+        '<div class="card"><div class="table-wrap"><table class="report"><tbody>' +
           row(t('weight'), a.weight_kg) +
           row(t('height'), a.height_cm) +
           row(t('bmi'), AWGS.bmi(a.weight_kg, a.height_cm)) +
-          row('SARC-F', r.sarcF === null ? null : r.sarcF + ' / 10', '≥ ' + C.sarcF, r.sarcF === null ? null : r.sarcF >= C.sarcF, true) +
-          row(t('calf'), a.calf_cm, '< ' + C.calf[sex], r.lowCalf) +
-          row('SARC-CalF', r.sarcCalF, '≥ ' + C.sarcCalF, r.sarcCalF === null ? null : r.sarcCalF >= C.sarcCalF, true) +
-          row(t('grip'), a.grip_kg, '< ' + C.grip[sex], r.lowStrength) +
-          row(t('chairStand'), chair, '≥ ' + C.chairStand, chair === null ? null : chair >= C.chairStand) +
-          row(t('gaitSpeed'), gait, '< ' + C.gaitSpeed.toFixed(1), gait === null ? null : gait < C.gaitSpeed) +
-          row(t('sppb'), a.sppb, '≤ ' + C.sppb, a.sppb === null ? null : a.sppb <= C.sppb) +
-          row(t('asmi') + (a.asm_method ? ' (' + a.asm_method + ')' : ''), a.asmi,
-              a.asm_method ? '< ' + C.asmi[a.asm_method][sex] : '', r.lowMass) +
+          group(sectionName('secCaseFinding')) +
+          row('SARC-F', r.sarcF === null ? null : r.sarcF + ' / 10', '≥ ' + S.sarcF, r.sarcF === null ? null : r.sarcF >= S.sarcF, pn) +
+          row(t('calf'), a.calf_cm, '< ' + S.calf[sex], r.lowCalf, pn) +
+          row('SARC-CalF', r.sarcCalF, '≥ ' + S.sarcCalF, r.sarcCalF === null ? null : r.sarcCalF >= S.sarcCalF, pn) +
+          row(t('fingerRing'), r.fingerRingGap === null ? null : (r.fingerRingGap ? t('fingerRingGap') : t('fingerRingNoGap')), '', r.fingerRingGap, pn) +
+          group(sectionName('secStrength')) +
+          row(t('grip'), a.grip_kg, c ? '< ' + c.grip[sex] : '', r.lowStrength) +
+          group(sectionName('secMass')) +
+          row(t('asmMethod'), m) +
+          row(t('asmKg'), a.asm_kg) +
+          row(t('asmi'), r.asmi === null ? null : r.asmi.toFixed(2), c && m ? '< ' + c.asmi[m][sex] : '', r.asmi === null || !c || !m ? null : r.asmi < c.asmi[m][sex]) +
+          row('ASM/BMI', r.asmBmi === null ? null : r.asmBmi.toFixed(2), c && m ? '< ' + c.asmBmi[m][sex] : '', r.asmBmi === null || !c || !m ? null : r.asmBmi < c.asmBmi[m][sex]) +
+          group(sectionName('secPerformance')) +
+          row(t('chairStand'), a.chair_stand_s, c ? '≥ ' + c.chairStand : '', r.lowChairStand) +
+          row(t('gaitSpeed'), a.gait_speed_ms, c ? '< ' + c.gaitSpeed.toFixed(1) : '', r.lowGaitSpeed) +
+          row(t('sppb'), a.sppb, c && c.sppb !== null ? '≤ ' + c.sppb : '', r.lowSppb) +
         '</tbody></table></div></div>' +
         (a.notes ? '<div class="card"><h3>' + esc(t('notes')) + '</h3><p style="margin:0;white-space:pre-wrap">' + esc(a.notes) + '</p></div>' : '') +
-      '</div><aside class="card result-panel">' + resultPanel(a, r, a.result) + '</aside></div>';
+      '</div><aside class="card result-panel">' + resultPanel(a, r, a.result, age) + '</aside></div>';
 
     document.getElementById('print-btn').addEventListener('click', function () { window.print(); });
     document.getElementById('delete-assessment').addEventListener('click', async function () {

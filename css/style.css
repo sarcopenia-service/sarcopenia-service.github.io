@@ -211,6 +211,15 @@ legend { font-weight: 600; font-size: 1.02rem; padding: 0; margin-bottom: 10px; 
 .flag-ok { color: var(--ok); font-weight: 600; }
 .flag-na { color: var(--muted); }
 
+/* Exercise prescription */
+.rx { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--brand-red); border-radius: 8px; background: var(--surface-2); }
+.rx summary { font-weight: 600; color: var(--accent); }
+.rx-list { margin: 8px 0 0; font-size: .875rem; }
+.rx-list dt { font-weight: 600; margin-top: 6px; }
+.rx-list dd { margin: 0; color: var(--text); }
+.rx h4 { margin: 10px 0 4px; font-size: .875rem; }
+.rx ul { margin: 0; padding-left: 18px; }
+
 /* Tables */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .925rem; }
@@ -219,6 +228,7 @@ th { color: var(--muted); font-weight: 500; font-size: .825rem; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr.clickable { cursor: pointer; }
 td.nowrap { white-space: nowrap; }
+tr.group th { padding-top: 16px; color: var(--accent); font-weight: 600; font-size: .85rem; border-bottom: 2px solid var(--accent-soft); }
 tr.clickable:hover td { background: var(--surface-2); }
 
 /* Patient summary */

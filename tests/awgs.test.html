@@ -9,7 +9,7 @@
 </style>
 </head>
 <body>
-<h1>AWGS 2019 logic tests</h1>
+<h1>AWGS 2025 logic tests</h1>
 <p id="summary"></p>
 <ol id="out"></ol>
 <script src="../js/awgs.js"></script>
@@ -26,44 +26,65 @@
     return a;
   };
   var merge = function () { return Object.assign.apply(null, [{}].concat([].slice.call(arguments))); };
+  var ev = AWGS.evaluate;
 
-  // Case finding
-  check('empty form is incomplete', AWGS.evaluate('M', {}).result, 'incomplete');
-  check('calf 33.9 cm man is low', AWGS.evaluate('M', { calf_cm: 33.9 }).lowCalf, true);
-  check('calf 34 cm man is normal', AWGS.evaluate('M', { calf_cm: 34 }).lowCalf, false);
-  check('calf 33 cm woman is normal', AWGS.evaluate('F', { calf_cm: 33 }).lowCalf, false);
-  check('SARC-F 4 positive -> needs assessment', AWGS.evaluate('M', sarcF(4)).result, 'needs_assessment');
-  check('SARC-F 3 + normal calf -> case negative', AWGS.evaluate('M', merge(sarcF(3), { calf_cm: 36 })).result, 'case_negative');
-  check('SARC-CalF = SARC-F + 10 when calf low', AWGS.evaluate('F', merge(sarcF(1), { calf_cm: 30 })).sarcCalF, 11);
-  check('partial SARC-F gives null total', AWGS.sarcFTotal({ sarcf_strength: 1 }), null);
+  // Age bands
+  check('age 49 -> not applicable', ev('M', 49, { grip_kg: 10 }).result, 'not_applicable');
+  check('age unknown -> incomplete', ev('M', null, { grip_kg: 10 }).result, 'incomplete');
+  check('band 64 = 50-64', AWGS.band(64), '50-64');
+  check('band 65 = 65+', AWGS.band(65), '65+');
 
-  // Strength / performance without muscle mass
-  check('grip 27.9 man -> possible', AWGS.evaluate('M', { grip_kg: 27.9 }).result, 'possible');
-  check('grip 28 man -> no sarcopenia', AWGS.evaluate('M', { grip_kg: 28 }).result, 'no_sarcopenia');
-  check('grip 17.9 woman -> possible', AWGS.evaluate('F', { grip_kg: 17.9 }).result, 'possible');
-  check('chair stand 12 s -> low performance', AWGS.evaluate('F', { chair_stand_s: 12 }).lowPerformance, true);
-  check('gait 0.99 m/s -> low performance', AWGS.evaluate('F', { gait_speed_ms: 0.99 }).lowPerformance, true);
-  check('gait 1.0 m/s -> normal performance', AWGS.evaluate('F', { gait_speed_ms: 1.0 }).lowPerformance, false);
-  check('SPPB 9 -> low performance', AWGS.evaluate('M', { sppb: 9 }).lowPerformance, true);
-  check('SPPB 10 -> normal performance', AWGS.evaluate('M', { sppb: 10 }).lowPerformance, false);
+  // Screening
+  check('empty form is incomplete', ev('M', 70, {}).result, 'incomplete');
+  check('calf 33.9 cm man is low', ev('M', 70, { calf_cm: 33.9 }).lowCalf, true);
+  check('calf 33 cm woman is normal', ev('F', 70, { calf_cm: 33 }).lowCalf, false);
+  check('SARC-F 4 -> needs assessment', ev('M', 70, sarcF(4)).result, 'needs_assessment');
+  check('SARC-F 3 + normal calf -> case negative', ev('M', 70, merge(sarcF(3), { calf_cm: 36 })).result, 'case_negative');
+  check('SARC-CalF = SARC-F + 10 when calf low', ev('F', 70, merge(sarcF(1), { calf_cm: 30 })).sarcCalF, 11);
+  check('finger-ring gap is a positive screen', ev('M', 70, { finger_ring_gap: true }).result, 'needs_assessment');
+  check('finger-ring no gap alone -> case negative', ev('M', 70, { finger_ring_gap: false }).result, 'case_negative');
 
-  // With muscle mass
-  check('DXA woman 5.3 low mass + weak -> sarcopenia',
-    AWGS.evaluate('F', { asm_method: 'DXA', asmi: 5.3, grip_kg: 15, gait_speed_ms: 1.1 }).result, 'sarcopenia');
-  check('BIA woman 5.6 low mass + weak + slow -> severe',
-    AWGS.evaluate('F', { asm_method: 'BIA', asmi: 5.6, grip_kg: 15, chair_stand_s: 14 }).result, 'severe');
-  check('BIA woman 5.7 normal mass -> no sarcopenia',
-    AWGS.evaluate('F', { asm_method: 'BIA', asmi: 5.7, grip_kg: 15 }).result, 'no_sarcopenia');
-  check('low mass but strong and fast -> low mass only',
-    AWGS.evaluate('M', { asm_method: 'DXA', asmi: 6.5, grip_kg: 35, gait_speed_ms: 1.2 }).result, 'low_mass_only');
-  check('low mass, no function tests -> incomplete',
-    AWGS.evaluate('M', { asm_method: 'DXA', asmi: 6.5 }).result, 'incomplete');
-  check('ASMI without method is ignored', AWGS.evaluate('M', { asmi: 6.5, grip_kg: 20 }).result, 'possible');
+  // Grip strength, by age band
+  check('man 65+, grip 27.9 -> possible', ev('M', 70, { grip_kg: 27.9 }).result, 'possible');
+  check('man 65+, grip 28 -> no sarcopenia', ev('M', 70, { grip_kg: 28 }).result, 'no_sarcopenia');
+  check('man 55, grip 33.9 -> possible', ev('M', 55, { grip_kg: 33.9 }).result, 'possible');
+  check('man 55, grip 34 -> no sarcopenia', ev('M', 55, { grip_kg: 34 }).result, 'no_sarcopenia');
+  check('woman 55, grip 19.9 -> possible', ev('F', 55, { grip_kg: 19.9 }).result, 'possible');
+  check('woman 65+, grip 18 -> no sarcopenia', ev('F', 70, { grip_kg: 18 }).result, 'no_sarcopenia');
+  check('positive screen + normal grip -> at risk', ev('F', 70, merge(sarcF(5), { grip_kg: 20 })).result, 'at_risk');
+
+  // Muscle mass
+  check('low grip + DXA ASMI 5.3 woman 65+ -> sarcopenia',
+    ev('F', 70, { grip_kg: 15, asm_method: 'DXA', asmi: 5.3 }).result, 'sarcopenia');
+  check('low grip + DXA ASMI 5.4 woman 65+ -> low strength only',
+    ev('F', 70, { grip_kg: 15, asm_method: 'DXA', asmi: 5.4 }).result, 'low_strength_only');
+  check('man 55 BIA ASMI 7.5 is low (cut-off 7.6)',
+    ev('M', 55, { grip_kg: 30, asm_method: 'BIA', asmi: 7.5 }).lowMass, true);
+  check('man 70 BIA ASMI 7.5 is normal (cut-off 7.0)',
+    ev('M', 70, { grip_kg: 30, asm_method: 'BIA', asmi: 7.5 }).lowMass, false);
+  check('ASMI derived from ASM 15 kg / 160 cm', ev('F', 70, { asm_kg: 15, height_cm: 160 }).asmi, 5.86);
+  check('ASM/BMI 13.5 kg, 60 kg, 160 cm', ev('F', 70, { asm_kg: 13.5, weight_kg: 60, height_cm: 160 }).asmBmi, 0.58);
+  check('low ASM/BMI alone makes mass low (DXA woman 65+, 0.51)',
+    ev('F', 70, { grip_kg: 15, asm_method: 'DXA', asm_kg: 12, weight_kg: 60, height_cm: 160, asmi: 6.0 }).result, 'sarcopenia');
+  check('normal grip + low mass -> low mass only',
+    ev('M', 70, { grip_kg: 35, asm_method: 'DXA', asmi: 6.5 }).result, 'low_mass_only');
+  check('mass without method is ignored', ev('M', 70, { grip_kg: 20, asmi: 5 }).result, 'possible');
+
+  // Physical performance is an outcome only
+  check('slow gait does not change the result', ev('M', 70, { grip_kg: 35, gait_speed_ms: 0.5 }).result, 'no_sarcopenia');
+  check('chair stand 10 s low at 55', ev('M', 55, { chair_stand_s: 10 }).lowPerformance, true);
+  check('chair stand 10 s normal at 70', ev('M', 70, { chair_stand_s: 10 }).lowPerformance, false);
+  check('gait 1.1 m/s low at 55', ev('F', 55, { gait_speed_ms: 1.1 }).lowGaitSpeed, true);
+  check('gait 1.0 m/s normal at 70', ev('F', 70, { gait_speed_ms: 1.0 }).lowGaitSpeed, false);
+  check('SPPB 9 low at 70', ev('M', 70, { sppb: 9 }).lowSppb, true);
+  check('SPPB has no cut-off at 55', ev('M', 55, { sppb: 5 }).lowSppb, null);
 
   // Helpers
   check('BMI 60 kg / 160 cm', AWGS.bmi(60, 160), 23.4);
   check('age before birthday', AWGS.ageOn('1950-06-15', '2026-06-14'), 75);
   check('age on birthday', AWGS.ageOn('1950-06-15', '2026-06-15'), 76);
+  check('protein 65+ 60 kg', AWGS.proteinGrams(70, 60), { min: 72, max: 95 });
+  check('protein under 65, 60 kg', AWGS.proteinGrams(55, 60), { min: 96, max: null });
 
   var out = document.getElementById('out'), failed = 0;
   results.forEach(function (r) {

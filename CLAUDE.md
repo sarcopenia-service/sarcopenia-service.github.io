@@ -4,7 +4,7 @@
 - ชื่อแอป: **Sarcopenia Service** (ใช้ชื่อนี้ทุกที่ ห้ามใช้ "Sarcopenia Program")
 - GitHub repo: `sarcopenia-service` (บัญชี `bubberry1123-cpu`)
 - ผู้ใช้: นักกายภาพ/บุคลากรการแพทย์ คัดกรองผู้ป่วย
-- ฟีเจอร์: คัดกรองตาม AWGS 2019 + เก็บประวัติและติดตามผลผู้ป่วยรายคน + ล็อกอิน
+- ฟีเจอร์: คัดกรองตาม AWGS 2025 (Chen LK, Nat Aging 2025) แยกเกณฑ์อายุ 50–64 / 65+ + เก็บประวัติและติดตามผลผู้ป่วยรายคน + ล็อกอิน
 - ภาษาในแอป: ไทย/อังกฤษ (สลับได้)
 - คุยกับผู้ใช้เป็นภาษาไทย อธิบายทีละขั้นตอน ผู้ใช้ไม่ใช่โปรแกรมเมอร์
 
@@ -16,7 +16,7 @@
 - เครื่องนี้มี git และ gh (ติดตั้งผ่าน winget) ไม่มี Node และ Python
 
 ## Rules
-- สูตร AWGS 2019 อยู่ใน `js/awgs.js` เท่านั้น แก้แล้วต้องเพิ่ม/รันเทสใน `tests/awgs.test.html`
+- สูตร AWGS 2025 อยู่ใน `js/awgs.js` เท่านั้น แก้แล้วต้องเพิ่ม/รันเทสใน `tests/awgs.test.html`
 - ข้อความ UI ทุกข้อความต้องอยู่ใน `js/i18n.js` ทั้ง `th` และ `en`
 - escape ข้อมูลผู้ใช้ด้วย `esc()` ทุกครั้งก่อนใส่ใน HTML
 - สิทธิ์ข้อมูลใช้ RLS + ตาราง `staff` (status: pending/approved/rejected/suspended, role: staff/admin) ใน `supabase/schema.sql` ห้ามใส่ service_role key ในโค้ด

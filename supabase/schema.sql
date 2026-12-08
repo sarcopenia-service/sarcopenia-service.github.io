@@ -170,7 +170,7 @@ create table if not exists public.assessments (
   sppb            smallint check (sppb between 0 and 12),
   asm_method      text check (asm_method in ('DXA', 'BIA')),
   asmi            numeric(4, 2) check (asmi between 1 and 20),
-  -- AWGS 2019 result computed by the app at save time (see js/awgs.js)
+  -- AWGS result computed by the app at save time (see js/awgs.js); allowed values are set below
   result          text not null check (result in (
                     'incomplete', 'case_negative', 'needs_assessment', 'no_sarcopenia',
                     'possible', 'low_mass_only', 'sarcopenia', 'severe')),
@@ -179,6 +179,23 @@ create table if not exists public.assessments (
   created_at      timestamptz not null default now(),
   check ((asm_method is null) = (asmi is null))
 );
+
+-- AWGS 2025 update: finger-ring test, ASM in kg (for ASM/BMI), criteria version, new result codes.
+alter table public.assessments add column if not exists finger_ring_gap boolean;
+alter table public.assessments add column if not exists asm_kg numeric(4, 1) check (asm_kg between 1 and 60);
+alter table public.assessments add column if not exists criteria text not null default 'AWGS2025'
+  check (criteria in ('AWGS2019', 'AWGS2025'));
+
+alter table public.assessments drop constraint if exists assessments_result_check;
+alter table public.assessments add constraint assessments_result_check check (result in (
+  'incomplete', 'not_applicable', 'case_negative', 'needs_assessment', 'no_sarcopenia', 'at_risk',
+  'possible', 'low_strength_only', 'low_mass_only', 'sarcopenia',
+  'severe'));  -- 'severe' only on AWGS 2019 records
+
+alter table public.assessments drop constraint if exists assessments_check;
+alter table public.assessments drop constraint if exists assessments_asm_check;
+alter table public.assessments add constraint assessments_asm_check
+  check ((asm_method is null) = (asmi is null and asm_kg is null));
 
 create index if not exists assessments_patient_idx on public.assessments (patient_id, assessed_on desc);
 

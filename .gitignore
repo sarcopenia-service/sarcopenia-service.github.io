@@ -9,3 +9,6 @@ Thumbs.db
 # Never commit server-side secrets
 .env
 *.service_role*
+
+# Local scratch files
+.scratch/
