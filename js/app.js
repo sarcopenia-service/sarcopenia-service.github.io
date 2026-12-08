@@ -804,11 +804,7 @@
     }
     if (key === 'sts') {
       if (r.lowChairStand === null) return null;
-      var norm = AWGS.stsNorm(age);
-      var normText = norm ? ' ' + t('interpStsNorm').replace('{n}', norm) : '';
-      return r.lowChairStand
-        ? { tone: 'bad', text: t('interpStsLow').replace('{c}', c.chairStand) + normText }
-        : { tone: 'ok', text: t('interpStsNormal').replace('{c}', c.chairStand) + normText };
+      return r.lowChairStand ? { tone: 'bad', text: t('interpStsLow') } : { tone: 'ok', text: t('interpStsNormal') };
     }
     if (key === 'gait') {
       if (r.lowGaitSpeed === null) return null;
@@ -901,7 +897,7 @@
       '<h1>' + esc(t('newAssessment')) + ' · ' + esc(p.code) + '</h1>' +
       '<p class="muted small">' + esc(sexLabel(sex)) + ' · ' + ageNow + ' ' + esc(t('years')) + ' · ' +
         esc(ageNow >= 65 ? t('ageBand65') : ageNow >= 50 ? t('ageBand50') : t('under50')) + '</p>' +
-      '<div class="assess-layout"><form id="assess-form" novalidate>' +
+      '<div><form id="assess-form" novalidate>' +
         '<div class="card"><div class="form-grid">' +
           '<div class="field"><label for="f-date">' + esc(t('assessedOn')) + '</label>' +
             '<input id="f-date" name="assessed_on" type="date" required max="' + today() + '" value="' + today() + '"></div>' +
@@ -920,27 +916,25 @@
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
-          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('gripHint')) + ' · ' + esc(lt(c.grip[sex])) + '</p>' +
           '<div class="form-grid">' +
             numberField('grip_right_kg', t('gripRight'), { min: 0, max: 100 }) +
             numberField('grip_left_kg', t('gripLeft'), { min: 0, max: 100 }) +
           '</div><p id="grip-out" class="test-out"></p></fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secMass')) + '</legend>' +
-          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secMassHint')) + '</p>' +
           '<div class="form-grid">' +
-            numberField('height_cm', t('height') + ' *', { min: 80, max: 250, value: lastHeight }) +
-            numberField('weight_kg', t('weight') + ' *', { min: 10, max: 300 }) +
-            numberField('bmi', t('bmiInput') + ' *', { min: 5, max: 80, hint: t('bmiHint') }) +
-            numberField('smm_kg', t('smm') + ' *', { min: 1, max: 100 }) +
-            numberField('fat_mass_kg', t('fatMass') + ' *', { min: 0, max: 200 }) +
+            numberField('height_cm', t('height'), { min: 80, max: 250, value: lastHeight }) +
+            numberField('weight_kg', t('weight'), { min: 10, max: 300 }) +
+            numberField('bmi', t('bmiInput'), { min: 5, max: 80 }) +
+            numberField('smm_kg', t('smm'), { min: 1, max: 100 }) +
+            numberField('fat_mass_kg', t('fatMass'), { min: 0, max: 200 }) +
           '</div>' +
-          '<h3 style="margin-top:14px">' + esc(t('segLean')) + ' *</h3>' +
+          '<h3 style="margin-top:14px">' + esc(t('segLean')) + '</h3>' +
           '<div class="form-grid">' +
             SEGMENTS.map(function (s) { return numberField(s[0], t(s[1]), { step: '0.01', min: 0, max: s[2] }); }).join('') +
           '</div>' +
           '<p id="mass-out" class="test-out"></p>' +
-          '<h3 style="margin-top:14px">' + esc(t('bodyBalance')) + ' *</h3>' +
+          '<h3 style="margin-top:14px">' + esc(t('bodyBalance')) + '</h3>' +
           '<div class="form-stack">' +
             BALANCE_FIELDS.map(function (b) {
               return '<div class="field"><label for="f-' + b[0] + '">' + esc(t(b[1])) + '</label>' +
@@ -953,12 +947,12 @@
 
         '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
           '<div class="test-block">' +
-            numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('stsHint') + ' · ' + t('cutoff') + ' ≥ ' + c.chairStand }) +
+            numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120 }) +
             '<p id="sts-out" class="test-out"></p></div>' +
           '<div class="test-block">' +
-            numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5, hint: t('gaitHint') + ' · ' + lt(c.gaitSpeed.toFixed(1)) }) +
+            numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5 }) +
             '<p id="gait-out" class="test-out"></p></div>' +
-          '<div class="test-block"><h3>' + esc(t('sppb')) + ' *</h3>' +
+          '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
             '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
               '<div class="form-grid">' +
                 ['sppb_side_by_side', 'sppb_semi_tandem'].map(function (k) {
@@ -966,18 +960,18 @@
                     '<select id="f-' + k + '" name="' + k + '"><option value="">' + esc(t('notDone')) + '</option>' +
                     '<option value="1">' + esc(t('held10')) + '</option><option value="0">' + esc(t('notHeld10')) + '</option></select></div>';
                 }).join('') +
-                numberField('sppb_tandem_s', t('sppbTandem'), { step: '0.01', min: 0, max: 10, hint: t('sppbTandemHint') }) +
+                numberField('sppb_tandem_s', t('sppbTandem'), { step: '0.01', min: 0, max: 10 }) +
               '</div><p id="balance-note" class="small muted" style="margin:6px 0 0"></p></div>' +
             '<div class="sppb-part"><div class="sppb-title">2. ' + esc(t('sppbGait')) + ' <span id="sppb-gait" class="muted small"></span></div>' +
-              '<div class="form-grid">' + numberField('sppb_gait_s', t('timeSec'), { step: '0.01', min: 0, max: 120, hint: t('sppbGaitHint') }) +
+              '<div class="form-grid">' + numberField('sppb_gait_s', t('timeSec'), { step: '0.01', min: 0, max: 120 }) +
                 '<label class="check"><input type="checkbox" name="sppb_gait_unable"> ' + esc(t('unable')) + '</label></div></div>' +
             '<div class="sppb-part"><div class="sppb-title">3. ' + esc(t('sppbChair')) + ' <span id="sppb-chair" class="muted small"></span></div>' +
-              '<div class="form-grid">' + numberField('sppb_chair_s', t('timeSec'), { step: '0.01', min: 0, max: 300, hint: t('sppbChairHint') }) +
+              '<div class="form-grid">' + numberField('sppb_chair_s', t('timeSec'), { step: '0.01', min: 0, max: 300 }) +
                 '<label class="check"><input type="checkbox" name="sppb_chair_unable"> ' + esc(t('unable')) + '</label></div></div>' +
             '<p id="sppb-out" class="test-out"></p>' +
           '</div>' +
           '<div class="test-block">' +
-            numberField('sixmwt_m', t('sixmwt') + ' (' + t('optional') + ')', { step: '1', min: 0, max: 1500, hint: t('sixmwtHint') }) +
+            numberField('sixmwt_m', t('sixmwt') + ' (' + t('optional') + ')', { step: '1', min: 0, max: 1500 }) +
           '</div>' +
         '</fieldset></div>' +
 
@@ -987,10 +981,9 @@
           '<div class="form-actions"><button class="btn" type="submit">' + esc(t('save')) + '</button>' +
           '<a class="btn btn-ghost" href="#/patient/' + esc(p.id) + '">' + esc(t('cancel')) + '</a></div></div>' +
       '</form>' +
-      '<aside class="card result-panel" id="result-panel"></aside></div>';
+      '</div>';
 
     var form = document.getElementById('assess-form');
-    var panel = document.getElementById('result-panel');
 
     // BMI follows weight and height until the user types their own (e.g. the InBody printout).
     var bmiTyped = false;
@@ -1013,7 +1006,7 @@
       document.getElementById('mass-out').innerHTML = massOut.length
         ? '<strong>' + esc(t('derived')) + ':</strong> ' + esc(massOut.join(' · ')) + ' ' +
           (r.lowMass === null ? '' : interpHtml(r.lowMass ? { tone: 'bad', text: t('interpMassLow') } : { tone: 'ok', text: t('interpMassNormal') }))
-        : '<span class="muted">' + esc(t('asmFromSegHint')) + '</span>';
+        : '';
 
       // Live interpretation under each test
       document.getElementById('grip-out').innerHTML = a.grip_kg === null ? ''
@@ -1039,7 +1032,6 @@
         ? (sp.balance !== null || sp.gait !== null || sp.chair !== null ? '<span class="muted">' + esc(t('sppbIncomplete')) + '</span>' : '')
         : '<strong>SPPB ' + sp.total + ' / 12</strong> ' + interpHtml(interpret('sppb', a, r, age, sex));
 
-      panel.innerHTML = resultPanel(a, r, r.result, age);
       return { a: a, r: r };
     }
     form.addEventListener('input', update);
