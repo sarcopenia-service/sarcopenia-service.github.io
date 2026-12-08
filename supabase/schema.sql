@@ -1,11 +1,13 @@
 -- Sarcopenia Service: database schema for Supabase (PostgreSQL).
--- Run the whole file once in Supabase > SQL Editor > New query > Run.
+-- Run the whole file in Supabase > SQL Editor > New query > Run.
+-- Safe to run again after changes: every statement is idempotent.
 --
--- Access model: only accounts listed in public.staff can read or write patient data.
--- Turn off public sign-ups (Authentication > Sign In / Providers > "Allow new users to sign up")
--- and add each staff member by hand; see README.md.
+-- Access model: anyone may sign up, which creates a 'pending' row in public.staff.
+-- Only 'approved' staff can read or write patient data. Admins (role = 'admin')
+-- approve, suspend and promote staff and reset passwords through the admin_* functions.
+-- The first admin is set by hand; see README.md.
 
--- Staff allow-list ----------------------------------------------------------
+-- Staff ---------------------------------------------------------------------
 
 create table if not exists public.staff (
   user_id      uuid primary key references auth.users (id) on delete cascade,
@@ -13,12 +15,15 @@ create table if not exists public.staff (
   created_at   timestamptz not null default now()
 );
 
-alter table public.staff enable row level security;
+alter table public.staff add column if not exists email text;
+alter table public.staff add column if not exists status text not null default 'pending'
+  check (status in ('pending', 'approved', 'rejected', 'suspended'));
+alter table public.staff add column if not exists role text not null default 'staff'
+  check (role in ('staff', 'admin'));
+alter table public.staff add column if not exists decided_by uuid references auth.users (id) on delete set null;
+alter table public.staff add column if not exists decided_at timestamptz;
 
-drop policy if exists "staff can read own row" on public.staff;
-create policy "staff can read own row" on public.staff
-  for select to authenticated
-  using (user_id = auth.uid());
+alter table public.staff enable row level security;
 
 create or replace function public.is_staff()
 returns boolean
@@ -27,11 +32,107 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (select 1 from public.staff where user_id = auth.uid());
+  select exists (select 1 from public.staff where user_id = auth.uid() and status = 'approved');
+$$;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.staff
+                 where user_id = auth.uid() and status = 'approved' and role = 'admin');
 $$;
 
 revoke all on function public.is_staff() from public, anon;
+revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_staff() to authenticated;
+grant execute on function public.is_admin() to authenticated;
+
+drop policy if exists "staff can read own row" on public.staff;
+create policy "staff can read own row" on public.staff
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- Every new sign-up gets a pending staff row.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.staff (user_id, email, display_name)
+  values (new.id, new.email, nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Admin actions. Admins cannot change their own status or role, so the last
+-- admin can never lock everyone out by accident.
+
+create or replace function public.admin_set_status(targets uuid[], new_status text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then raise exception 'admin only'; end if;
+  if new_status not in ('pending', 'approved', 'rejected', 'suspended') then raise exception 'bad status'; end if;
+  if auth.uid() = any (targets) then raise exception 'cannot change your own account'; end if;
+  update public.staff
+     set status = new_status, decided_by = auth.uid(), decided_at = now()
+   where user_id = any (targets);
+end;
+$$;
+
+create or replace function public.admin_set_role(target uuid, new_role text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then raise exception 'admin only'; end if;
+  if new_role not in ('staff', 'admin') then raise exception 'bad role'; end if;
+  if target = auth.uid() then raise exception 'cannot change your own account'; end if;
+  update public.staff set role = new_role where user_id = target;
+end;
+$$;
+
+-- Sets a temporary password; the staff member then changes it in the app.
+create or replace function public.admin_reset_password(target uuid, new_password text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  if not public.is_admin() then raise exception 'admin only'; end if;
+  if target = auth.uid() then raise exception 'use change password for your own account'; end if;
+  if length(new_password) < 8 then raise exception 'password must be at least 8 characters'; end if;
+  update auth.users
+     set encrypted_password = extensions.crypt(new_password, extensions.gen_salt('bf')),
+         updated_at = now()
+   where id = target;
+end;
+$$;
+
+revoke all on function public.admin_set_status(uuid[], text) from public, anon;
+revoke all on function public.admin_set_role(uuid, text) from public, anon;
+revoke all on function public.admin_reset_password(uuid, text) from public, anon;
+grant execute on function public.admin_set_status(uuid[], text) to authenticated;
+grant execute on function public.admin_set_role(uuid, text) to authenticated;
+grant execute on function public.admin_reset_password(uuid, text) to authenticated;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
 
 -- Patients ------------------------------------------------------------------
 
@@ -99,6 +200,7 @@ create trigger patients_touch before update on public.patients
 -- API access: signed-in users only (anon gets nothing). Explicit so the schema works
 -- whether or not "Grant API access to new tables automatically" was ticked.
 revoke all on public.staff, public.patients, public.assessments from anon;
+revoke insert, update, delete on public.staff from authenticated;  -- changes go through admin_* functions
 grant select on public.staff to authenticated;
 grant select, insert, update, delete on public.patients, public.assessments to authenticated;
 

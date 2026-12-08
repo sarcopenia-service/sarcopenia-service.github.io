@@ -3,8 +3,24 @@
 (function () {
   'use strict';
 
-  var db = { patients: [], assessments: [] };
-  var user = { id: 'user-1', email: 'demo@example.test' };
+  // Sign in with password 'demo' as admin@example.test (approved admin),
+  // staff@example.test (approved staff) or wait@example.test (pending), or create a new account.
+  var users = [
+    { id: 'user-admin', email: 'admin@example.test', password: 'demo' },
+    { id: 'user-staff', email: 'staff@example.test', password: 'demo' },
+    { id: 'user-wait', email: 'wait@example.test', password: 'demo' }
+  ];
+  var db = {
+    patients: [],
+    assessments: [],
+    staff: [
+      { user_id: 'user-admin', email: 'admin@example.test', display_name: 'Admin One', status: 'approved', role: 'admin', created_at: '2026-12-01T08:00:00Z' },
+      { user_id: 'user-staff', email: 'staff@example.test', display_name: 'Somchai PT', status: 'approved', role: 'staff', created_at: '2026-12-02T08:00:00Z' },
+      { user_id: 'user-wait', email: 'wait@example.test', display_name: 'Waiting Nurse', status: 'pending', role: 'staff', created_at: '2026-12-03T08:00:00Z' },
+      { user_id: 'user-wait2', email: 'wait2@example.test', display_name: 'Second Waiter', status: 'pending', role: 'staff', created_at: '2026-12-04T08:00:00Z' }
+    ]
+  };
+  var user = null;
   var listeners = [];
   var currentSession = null;
   var seq = 0;
@@ -78,19 +94,54 @@
     createClient: function () {
       return {
         from: function (table) { return new Query(table); },
-        rpc: function (name) { return Promise.resolve({ data: name === 'is_staff', error: null }); },
+        rpc: function (name, args) {
+          var self = db.staff.filter(function (s) { return user && s.user_id === user.id; })[0];
+          var admin = self && self.status === 'approved' && self.role === 'admin';
+          var err = function (m) { return Promise.resolve({ data: null, error: { message: m } }); };
+          if (name.indexOf('admin_') === 0 && !admin) return err('admin only');
+          if (name === 'admin_set_status') {
+            if (args.targets.indexOf(user.id) !== -1) return err('cannot change your own account');
+            db.staff.forEach(function (s) { if (args.targets.indexOf(s.user_id) !== -1) s.status = args.new_status; });
+          } else if (name === 'admin_set_role') {
+            if (args.target === user.id) return err('cannot change your own account');
+            db.staff.forEach(function (s) { if (s.user_id === args.target) s.role = args.new_role; });
+          } else if (name === 'admin_reset_password') {
+            if (args.new_password.length < 8) return err('password must be at least 8 characters');
+            users.forEach(function (u) { if (u.id === args.target) u.password = args.new_password; });
+          }
+          return Promise.resolve({ data: null, error: null });
+        },
         auth: {
           onAuthStateChange: function (fn) {
             listeners.push(fn);
             setTimeout(function () { fn('INITIAL_SESSION', currentSession); }, 0);
           },
           signInWithPassword: function (c) {
-            if (c.password !== 'demo') return Promise.resolve({ error: { message: 'Invalid login credentials' } });
+            var u = users.filter(function (x) { return x.email === c.email && x.password === c.password; })[0];
+            if (!u) return Promise.resolve({ error: { message: 'Invalid login credentials' } });
+            user = { id: u.id, email: u.email };
             currentSession = { user: user };
             setTimeout(function () { emit('SIGNED_IN'); }, 0);
             return Promise.resolve({ data: { session: currentSession }, error: null });
           },
-          signOut: function () { currentSession = null; emit('SIGNED_OUT'); return Promise.resolve({ error: null }); }
+          signUp: function (c) {
+            if (users.some(function (x) { return x.email === c.email; })) {
+              return Promise.resolve({ data: {}, error: { message: 'User already registered' } });
+            }
+            var u = { id: uuid(), email: c.email, password: c.password };
+            users.push(u);
+            db.staff.push({ user_id: u.id, email: u.email, display_name: c.options.data.display_name || null,
+              status: 'pending', role: 'staff', created_at: new Date().toISOString() });
+            user = { id: u.id, email: u.email };
+            currentSession = { user: user };
+            setTimeout(function () { emit('SIGNED_IN'); }, 0);
+            return Promise.resolve({ data: { session: currentSession, user: user }, error: null });
+          },
+          updateUser: function (c) {
+            users.forEach(function (u) { if (user && u.id === user.id) u.password = c.password; });
+            return Promise.resolve({ data: { user: user }, error: null });
+          },
+          signOut: function () { user = null; currentSession = null; emit('SIGNED_OUT'); return Promise.resolve({ error: null }); }
         }
       };
     }

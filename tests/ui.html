@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sarcopenia Service (mock data)</title>
-<!-- UI test page: same as index.html but backed by tests/mock-supabase.js. Sign in with any email and password 'demo'. -->
+<!-- UI test page: same as index.html but backed by tests/mock-supabase.js. Accounts (password 'demo'): admin@example.test, staff@example.test, wait@example.test. -->
 <meta name="description" content="Sarcopenia screening and follow-up for clinicians (AWGS 2019)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,6 +19,7 @@
     </span>
     <span class="brand-name">Sarcopenia Service</span>
   </a>
+  <nav id="nav" class="nav" hidden></nav>
   <div class="topbar-actions">
     <span id="user-email" class="user-email"></span>
     <button id="lang-btn" class="btn btn-ghost btn-sm" type="button"></button>

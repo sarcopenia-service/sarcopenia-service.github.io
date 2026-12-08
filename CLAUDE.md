@@ -19,7 +19,9 @@
 - สูตร AWGS 2019 อยู่ใน `js/awgs.js` เท่านั้น แก้แล้วต้องเพิ่ม/รันเทสใน `tests/awgs.test.html`
 - ข้อความ UI ทุกข้อความต้องอยู่ใน `js/i18n.js` ทั้ง `th` และ `en`
 - escape ข้อมูลผู้ใช้ด้วย `esc()` ทุกครั้งก่อนใส่ใน HTML
-- สิทธิ์ข้อมูลใช้ RLS + ตาราง `staff` ใน `supabase/schema.sql` ห้ามใส่ service_role key ในโค้ด
+- สิทธิ์ข้อมูลใช้ RLS + ตาราง `staff` (status: pending/approved/rejected/suspended, role: staff/admin) ใน `supabase/schema.sql` ห้ามใส่ service_role key ในโค้ด
+- ผู้ใช้ ~100 คน สมัครเองแล้วรอผู้ดูแล (3 คน) อนุมัติในหน้า #/staff ไม่พึ่งอีเมล (SMTP ฟรีของ Supabase ส่งถึงคนนอกทีมไม่ได้) ลืมรหัสผ่าน = ผู้ดูแลตั้งรหัสชั่วคราวผ่าน `admin_reset_password`
+- `schema.sql` ต้อง idempotent เสมอ เพราะผู้ใช้อัปเดตฐานข้อมูลด้วยการรันทั้งไฟล์ซ้ำ
 - `tests/ui.html` สร้างจาก `index.html` (เปลี่ยน path และใช้ `tests/mock-supabase.js`) ถ้าแก้ index.html ต้องแก้ตามด้วย
 
 ## Run

@@ -6,7 +6,9 @@ Web app for clinicians to screen and follow up sarcopenia using the AWGS 2019 cr
 
 ## ทำอะไรได้บ้าง
 
-- ล็อกอินเฉพาะเจ้าหน้าที่ที่ได้รับสิทธิ์
+- เจ้าหน้าที่สมัครเองได้ แต่ต้องรอผู้ดูแลอนุมัติก่อนจึงจะเห็นข้อมูลผู้ป่วย
+- หน้าจัดการเจ้าหน้าที่ (เฉพาะผู้ดูแล): อนุมัติทีละหลายคน, ไม่อนุมัติ, ระงับ, ตั้ง/ยกเลิกผู้ดูแล, ตั้งรหัสผ่านชั่วคราว
+- เปลี่ยนรหัสผ่านของตัวเองได้ที่ "บัญชีของฉัน"
 - ทะเบียนผู้ป่วย (รหัส/HN, ชื่อย่อ, เพศ, วันเกิด)
 - แบบประเมินที่แสดงผลทันทีขณะกรอก
   1. คัดกรองเบื้องต้น: SARC-F, รอบน่อง, SARC-CalF
@@ -62,20 +64,27 @@ Web app for clinicians to screen and follow up sarcopenia using the AWGS 2019 cr
 
 1. สมัคร/ล็อกอินที่ https://supabase.com แล้วกด **New project**
 2. Region เลือก **Southeast Asia (Singapore)**
-3. เข้า **SQL Editor → New query** วางเนื้อหาทั้งหมดของ `supabase/schema.sql` แล้วกด **Run**
-4. **ปิดการสมัครสมาชิกเอง**: Authentication → Sign In / Providers → ปิด **Allow new users to sign up**
+3. เข้า **SQL Editor → New query** วางเนื้อหาทั้งหมดของ `supabase/schema.sql` แล้วกด **Run** (รันซ้ำได้ปลอดภัย ทุกครั้งที่ไฟล์นี้มีการแก้ไข)
+4. Authentication → Sign In / Providers
+   - **Allow new users to sign up**: เปิด
+   - Email provider → **Confirm email**: ปิด (ผู้ดูแลอนุมัติแทน และอีเมลฟรีของ Supabase ส่งถึงเจ้าหน้าที่ทั่วไปไม่ได้)
 
-### 2. เพิ่มเจ้าหน้าที่
+### 2. ตั้งผู้ดูแลคนแรก
 
-1. Authentication → Users → **Add user → Create new user** ใส่อีเมลและรหัสผ่าน (ติ๊ก Auto Confirm)
-2. SQL Editor รันคำสั่งนี้ (เปลี่ยนอีเมล)
+1. เปิดเว็บแอปแล้วกด **สมัครใช้งาน** ด้วยอีเมลของคุณ (จะขึ้นว่า "รอผู้ดูแลอนุมัติ")
+2. SQL Editor รันคำสั่งนี้ (เปลี่ยนเป็นอีเมลของคุณ)
 
 ```sql
-insert into public.staff (user_id, display_name)
-select id, 'ชื่อเจ้าหน้าที่' from auth.users where email = 'staff@example.com';
+update public.staff set status = 'approved', role = 'admin' where email = 'you@example.com';
 ```
 
-ยกเลิกสิทธิ์: `delete from public.staff where user_id = (select id from auth.users where email = 'staff@example.com');`
+3. กลับไปที่แอป กด **ตรวจสอบอีกครั้ง** จะเห็นเมนู **เจ้าหน้าที่** ผู้ดูแลคนอื่น ๆ ให้สมัครเองแล้วคุณกด **อนุมัติ** และ **ตั้งเป็นผู้ดูแล** ในแอปได้เลย
+
+### เจ้าหน้าที่ใหม่
+
+เจ้าหน้าที่สมัครเองในแอป → ผู้ดูแลเข้าเมนู **เจ้าหน้าที่** → แท็บ **รออนุมัติ** → กด **อนุมัติ** (เลือกหลายคนแล้วกด **อนุมัติที่เลือก** ได้)
+
+ลืมรหัสผ่าน: ผู้ดูแลกด **ตั้งรหัสชั่วคราว** แล้วแจ้งเจ้าหน้าที่ เจ้าหน้าที่ล็อกอินแล้วเปลี่ยนรหัสที่ **บัญชีของฉัน**
 
 ### 3. เชื่อมแอปกับฐานข้อมูล
 
@@ -93,7 +102,7 @@ anon key ใส่ในเว็บได้ตามปกติ ข้อม�
 เปิด serve.ps1 แล้วเข้า
 
 - http://localhost:8080/tests/awgs.test.html: ทดสอบสูตร AWGS (ต้องขึ้น PASS ทุกข้อ)
-- http://localhost:8080/tests/ui.html: ลองใช้ทุกหน้าจอด้วยข้อมูลจำลอง (อีเมลอะไรก็ได้ รหัสผ่าน `demo`)
+- http://localhost:8080/tests/ui.html: ลองใช้ทุกหน้าจอด้วยข้อมูลจำลอง รหัสผ่าน `demo` กับ `admin@example.test` (ผู้ดูแล), `staff@example.test` (เจ้าหน้าที่) หรือ `wait@example.test` (รออนุมัติ)
 
 ## ข้อมูลผู้ป่วย (PDPA)
 

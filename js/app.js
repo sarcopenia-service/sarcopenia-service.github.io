@@ -5,6 +5,8 @@
 //   #/patient/<id>/edit        edit patient
 //   #/patient/<id>/assess      new assessment
 //   #/assessment/<id>          assessment report
+//   #/account                  change own password
+//   #/staff                    approve and manage staff (admins only)
 (function () {
   'use strict';
 
@@ -14,10 +16,12 @@
   var langBtn = document.getElementById('lang-btn');
   var signoutBtn = document.getElementById('signout-btn');
   var userEmail = document.getElementById('user-email');
+  var nav = document.getElementById('nav');
 
   var sb = null;
   var session = null;
-  var staffOk = null;      // null = not checked yet for this session
+  var me = null;           // own public.staff row; null = not loaded yet for this session
+  var pendingCount = 0;    // admins only: staff waiting for approval
   var renderSeq = 0;       // bumps on every render so slow requests can't paint over a newer page
   var charts = [];
 
@@ -93,17 +97,39 @@
 
   // Header & routing ---------------------------------------------------------
 
+  function isApproved() { return !!me && me.status === 'approved'; }
+  function isAdmin() { return isApproved() && me.role === 'admin'; }
+
   function updateHeader() {
     langBtn.textContent = t('langToggle');
     signoutBtn.textContent = t('signOut');
     signoutBtn.hidden = !session;
     userEmail.textContent = session ? session.user.email : '';
+    nav.hidden = !isApproved();
+    if (!isApproved()) return;
+    var route = location.hash.replace(/^#\/?/, '').split('/')[0] || 'patients';
+    function link(href, key, label) {
+      return '<a href="' + href + '"' + (route === key || (key === 'patients' && /^(patient|assessment)$/.test(route)) ? ' aria-current="page"' : '') + '>' + label + '</a>';
+    }
+    nav.innerHTML =
+      link('#/patients', 'patients', esc(t('patients'))) +
+      (isAdmin() ? link('#/staff', 'staff', esc(t('staffNav')) + (pendingCount ? ' <span class="count">' + pendingCount + '</span>' : '')) : '') +
+      link('#/account', 'account', esc(t('account')));
   }
 
-  async function checkStaff() {
-    var res = await sb.rpc('is_staff');
+  async function loadMe() {
+    var res = await sb.from('staff').select('*').eq('user_id', session.user.id).maybeSingle();
     if (res.error) throw res.error;
-    return res.data === true;
+    // No row means the account predates the sign-up trigger; treat it like a pending sign-up.
+    return res.data || { user_id: session.user.id, email: session.user.email, status: 'pending', role: 'staff' };
+  }
+
+  async function refreshPendingCount() {
+    if (!isAdmin()) return;
+    var res = await sb.from('staff').select('user_id').eq('status', 'pending');
+    if (res.error) return;
+    pendingCount = res.data.length;
+    updateHeader();
   }
 
   async function render() {
@@ -116,15 +142,22 @@
     if (!session) return viewLogin();
 
     try {
-      if (staffOk === null) {
+      if (me === null) {
         showLoading();
-        var ok = await checkStaff();
+        var row = await loadMe();
         if (stale(seq)) return;
-        staffOk = ok;
+        me = row;
+        updateHeader();
       }
-      if (!staffOk) return viewNotStaff();
+      if (!isApproved()) return viewStatus();
+      refreshPendingCount();
 
       var parts = location.hash.replace(/^#\/?/, '').split('/');
+      if (parts[0] === 'account') return viewAccount();
+      if (parts[0] === 'staff') {
+        if (!isAdmin()) return go('#/patients');
+        return await viewStaff(seq);
+      }
       if (parts[0] === '' || parts[0] === 'patients') {
         if (parts[1] === 'new') return await viewPatientForm(seq, null);
         return await viewPatients(seq);
@@ -147,44 +180,141 @@
     main.innerHTML = '<div class="login-wrap card"><h1>' + esc(t('setupTitle')) + '</h1><p class="muted">' + esc(t('setupBody')) + '</p></div>';
   }
 
-  function viewNotStaff() {
-    main.innerHTML = '<div class="login-wrap card"><h1>' + esc(t('notStaffTitle')) + '</h1><p class="muted">' + esc(t('notStaffBody')) + '</p></div>';
+  // Signed in but not approved: pending, rejected or suspended.
+  function viewStatus() {
+    var title = me.status === 'rejected' ? t('rejectedTitle')
+      : me.status === 'suspended' ? t('suspendedTitle') : t('pendingTitle');
+    var body = me.status === 'pending' ? t('pendingBody') : t('contactAdmin');
+    main.innerHTML =
+      '<div class="login-wrap card stack"><h1>' + esc(title) + '</h1>' +
+        '<p class="muted">' + esc(body) + '</p>' +
+        '<p class="small">' + esc(me.display_name || '') + ' &lt;' + esc(me.email || session.user.email) + '&gt;</p>' +
+        '<div class="form-actions"><button id="check-again" class="btn" type="button">' + esc(t('checkAgain')) + '</button>' +
+        '<button id="status-signout" class="btn btn-ghost" type="button">' + esc(t('signOut')) + '</button></div>' +
+      '</div>';
+    document.getElementById('check-again').addEventListener('click', function () { me = null; render(); });
+    document.getElementById('status-signout').addEventListener('click', function () { sb.auth.signOut(); });
   }
 
+  var loginMode = 'signin';  // 'signin' | 'signup'
+
   function viewLogin() {
+    var signup = loginMode === 'signup';
     main.innerHTML =
       '<div class="login-wrap">' +
         '<h1>' + esc(t('appName')) + '</h1>' +
         '<p class="muted">' + esc(t('tagline')) + '</p>' +
         '<form id="login-form" class="card stack" novalidate>' +
+          '<h2>' + esc(signup ? t('signUp') : t('signIn')) + '</h2>' +
+          (signup ? '<div class="field"><label for="login-name">' + esc(t('fullName')) + '</label>' +
+            '<input id="login-name" name="display_name" autocomplete="name" maxlength="80" required></div>' : '') +
           '<div class="field"><label for="login-email">' + esc(t('email')) + '</label>' +
             '<input id="login-email" name="email" type="email" autocomplete="username" required></div>' +
           '<div class="field"><label for="login-password">' + esc(t('password')) + '</label>' +
-            '<input id="login-password" name="password" type="password" autocomplete="current-password" required></div>' +
+            '<input id="login-password" name="password" type="password" required minlength="' + (signup ? 8 : 1) + '"' +
+            ' autocomplete="' + (signup ? 'new-password' : 'current-password') + '">' +
+            (signup ? '<span class="hint">' + esc(t('passwordHint')) + '</span>' : '') + '</div>' +
+          (signup ? '<div class="field"><label for="login-password2">' + esc(t('confirmPassword')) + '</label>' +
+            '<input id="login-password2" name="password2" type="password" autocomplete="new-password" required></div>' : '') +
           '<p id="login-error" class="error small" hidden></p>' +
-          '<button class="btn" type="submit" style="width:100%">' + esc(t('signIn')) + '</button>' +
+          '<p id="login-info" class="notice small" hidden></p>' +
+          '<button class="btn" type="submit" style="width:100%">' + esc(signup ? t('signUp') : t('signIn')) + '</button>' +
+          (signup ? '' : '<details class="small"><summary class="muted">' + esc(t('forgotPassword')) + '</summary>' +
+            '<p class="muted" style="margin:6px 0 0">' + esc(t('forgotPasswordHelp')) + '</p></details>') +
         '</form>' +
+        '<p class="center small">' + esc(signup ? t('haveAccount') : t('noAccount')) +
+          ' <a href="#" id="toggle-mode">' + esc(signup ? t('signIn') : t('signUp')) + '</a></p>' +
       '</div>';
+
+    document.getElementById('toggle-mode').addEventListener('click', function (e) {
+      e.preventDefault();
+      loginMode = signup ? 'signin' : 'signup';
+      viewLogin();
+    });
 
     var form = document.getElementById('login-form');
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
-      var btn = form.querySelector('button');
+      var btn = form.querySelector('button[type=submit]');
       var errEl = document.getElementById('login-error');
-      btn.disabled = true;
-      btn.textContent = t('signingIn');
-      errEl.hidden = true;
-      var res = await sb.auth.signInWithPassword({
-        email: form.email.value.trim(),
-        password: form.password.value
-      });
-      if (res.error) {
+      var infoEl = document.getElementById('login-info');
+      var idle = btn.textContent;
+      function fail(msg) {
         btn.disabled = false;
-        btn.textContent = t('signIn');
-        errEl.textContent = t('signInFailed');
+        btn.textContent = idle;
+        errEl.textContent = msg;
         errEl.hidden = false;
       }
+      errEl.hidden = true;
+      infoEl.hidden = true;
+      if (!form.checkValidity()) return form.reportValidity();
+      var email = form.email.value.trim(), password = form.password.value;
+
+      if (signup) {
+        if (password.length < 8) return fail(t('passwordTooShort'));
+        if (password !== form.password2.value) return fail(t('passwordMismatch'));
+        btn.disabled = true;
+        btn.textContent = t('signingUp');
+        var up = await sb.auth.signUp({
+          email: email, password: password,
+          options: { data: { display_name: form.display_name.value.trim() } }
+        });
+        if (up.error) return fail(/registered|exists/i.test(up.error.message) ? t('emailTaken') : t('errorPrefix') + up.error.message);
+        if (!up.data.session) {
+          // Email confirmation is switched on in Supabase: nothing to render until they confirm.
+          btn.disabled = false;
+          btn.textContent = idle;
+          infoEl.textContent = t('checkEmail');
+          infoEl.hidden = false;
+        }
+        loginMode = 'signin';
+        return;  // With a session, onAuthStateChange re-renders into the pending screen.
+      }
+
+      btn.disabled = true;
+      btn.textContent = t('signingIn');
+      var res = await sb.auth.signInWithPassword({ email: email, password: password });
+      if (res.error) fail(t('signInFailed'));
       // On success onAuthStateChange re-renders.
+    });
+  }
+
+  function viewAccount() {
+    main.innerHTML =
+      '<h1>' + esc(t('account')) + '</h1>' +
+      '<div class="card"><div class="info-grid">' +
+        '<div><div class="k">' + esc(t('fullName')) + '</div><div class="v">' + dash(me.display_name) + '</div></div>' +
+        '<div><div class="k">' + esc(t('email')) + '</div><div class="v">' + esc(session.user.email) + '</div></div>' +
+        '<div><div class="k">' + esc(t('role')) + '</div><div class="v">' + esc(t('roles')[me.role]) + '</div></div>' +
+      '</div></div>' +
+      '<form id="password-form" class="card stack" style="max-width:420px" novalidate>' +
+        '<h2>' + esc(t('changePassword')) + '</h2>' +
+        '<div class="field"><label for="f-pw1">' + esc(t('newPassword')) + '</label>' +
+          '<input id="f-pw1" name="pw1" type="password" autocomplete="new-password" minlength="8" required>' +
+          '<span class="hint">' + esc(t('passwordHint')) + '</span></div>' +
+        '<div class="field"><label for="f-pw2">' + esc(t('confirmPassword')) + '</label>' +
+          '<input id="f-pw2" name="pw2" type="password" autocomplete="new-password" required></div>' +
+        '<p id="pw-error" class="error small" hidden></p>' +
+        '<p id="pw-ok" class="notice small" hidden></p>' +
+        '<div class="form-actions"><button class="btn" type="submit">' + esc(t('save')) + '</button></div>' +
+      '</form>';
+
+    var form = document.getElementById('password-form');
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('pw-error'), okEl = document.getElementById('pw-ok');
+      var btn = form.querySelector('button[type=submit]');
+      errEl.hidden = true;
+      okEl.hidden = true;
+      if (form.pw1.value.length < 8) { errEl.textContent = t('passwordTooShort'); errEl.hidden = false; return; }
+      if (form.pw1.value !== form.pw2.value) { errEl.textContent = t('passwordMismatch'); errEl.hidden = false; return; }
+      btn.disabled = true;
+      var res = await sb.auth.updateUser({ password: form.pw1.value });
+      btn.disabled = false;
+      if (res.error) { errEl.textContent = t('errorPrefix') + res.error.message; errEl.hidden = false; return; }
+      form.reset();
+      okEl.textContent = t('passwordChanged');
+      okEl.hidden = false;
     });
   }
 
@@ -639,6 +769,147 @@
     });
   }
 
+  // Views: staff admin -------------------------------------------------------
+
+  var staffFilter = null;  // remembered between re-renders; null = pick a sensible default
+
+  function statusBadge(status) {
+    var cls = status === 'approved' ? 'ok' : status === 'pending' ? 'warn' : 'bad';
+    return '<span class="badge ' + cls + '">' + esc(t('statuses')[status] || status) + '</span>';
+  }
+
+  async function viewStaff(seq) {
+    showLoading();
+    var res = await sb.from('staff').select('*').order('created_at', { ascending: false });
+    if (stale(seq)) return;
+    if (res.error) throw res.error;
+    var all = res.data;
+    var counts = { pending: 0, approved: 0, suspended: 0, rejected: 0 };
+    all.forEach(function (s) { counts[s.status]++; });
+    pendingCount = counts.pending;
+    updateHeader();
+    if (!staffFilter) staffFilter = counts.pending ? 'pending' : 'approved';
+    var query = '';
+
+    var filters = ['pending', 'approved', 'suspended', 'rejected', 'all'];
+    main.innerHTML =
+      '<h1>' + esc(t('staffTitle')) + '</h1>' +
+      '<div class="card">' +
+        '<div class="chips" role="tablist">' + filters.map(function (f) {
+          var label = f === 'all' ? t('filterAll') : t('statuses')[f];
+          var n = f === 'all' ? all.length : counts[f];
+          return '<button type="button" class="chip" role="tab" data-filter="' + f + '" aria-selected="' + (f === staffFilter) + '">' +
+            esc(label) + ' <span class="muted">' + n + '</span></button>';
+        }).join('') + '</div>' +
+        '<div class="toolbar">' +
+          '<input id="staff-search" class="search" type="search" placeholder="' + esc(t('searchStaff')) + '" aria-label="' + esc(t('searchStaff')) + '">' +
+          '<button id="approve-selected" class="btn btn-sm" type="button" hidden>' + esc(t('approveSelected')) + '</button>' +
+        '</div>' +
+        '<div class="table-wrap"><table class="staff-table"><thead id="staff-head"></thead><tbody id="staff-rows"></tbody></table></div>' +
+      '</div>';
+
+    var head = document.getElementById('staff-head');
+    var rows = document.getElementById('staff-rows');
+    var bulkBtn = document.getElementById('approve-selected');
+
+    function actions(s) {
+      if (s.user_id === me.user_id) return '<span class="muted small">(' + esc(t('you')) + ')</span>';
+      var b = function (action, label, cls) {
+        return '<button type="button" class="btn btn-sm ' + (cls || 'btn-ghost') + '" data-action="' + action + '" data-id="' + esc(s.user_id) + '">' + esc(label) + '</button>';
+      };
+      if (s.status === 'pending') return b('approved', t('approve'), ' ') + b('rejected', t('reject'), 'btn-danger');
+      if (s.status === 'approved') {
+        return (s.role === 'admin' ? b('role-staff', t('removeAdmin')) : b('role-admin', t('makeAdmin'))) +
+          b('reset', t('resetPassword')) + b('suspended', t('suspend'), 'btn-danger');
+      }
+      return b('approved', t('reactivate'));
+    }
+
+    function paint() {
+      var q = query.trim().toLowerCase();
+      var list = all.filter(function (s) {
+        return (staffFilter === 'all' || s.status === staffFilter) &&
+          (!q || (s.display_name || '').toLowerCase().indexOf(q) !== -1 || (s.email || '').toLowerCase().indexOf(q) !== -1);
+      });
+      var selectable = staffFilter === 'pending' && list.length > 0;
+      bulkBtn.hidden = !selectable;
+      bulkBtn.disabled = true;
+      head.innerHTML = '<tr>' +
+        (selectable ? '<th style="width:36px"><input type="checkbox" id="select-all" aria-label="' + esc(t('selectAll')) + '" style="width:auto;min-height:0"></th>' : '') +
+        '<th>' + esc(t('fullName')) + ' / ' + esc(t('email')) + '</th><th>' + esc(t('status')) + '</th>' +
+        '<th class="hide-sm">' + esc(t('role')) + '</th><th class="hide-sm">' + esc(t('requestedAt')) + '</th><th></th></tr>';
+      if (!list.length) {
+        rows.innerHTML = '<tr><td colspan="6" class="muted center">' + esc(t('noStaff')) + '</td></tr>';
+        return;
+      }
+      rows.innerHTML = list.map(function (s) {
+        return '<tr>' +
+          (selectable ? '<td><input type="checkbox" class="pick" value="' + esc(s.user_id) + '" aria-label="' + esc(s.email) + '" style="width:auto;min-height:0"></td>' : '') +
+          '<td><div>' + dash(s.display_name) + '</div><div class="muted small">' + esc(s.email) + '</div></td>' +
+          '<td>' + statusBadge(s.status) + '</td>' +
+          '<td class="hide-sm">' + esc(t('roles')[s.role]) + '</td>' +
+          '<td class="hide-sm nowrap">' + fmtDate((s.created_at || '').slice(0, 10)) + '</td>' +
+          '<td class="cell-actions"><div class="row-actions">' + actions(s) + '</div></td></tr>';
+      }).join('');
+    }
+
+    function picked() {
+      return [].map.call(rows.querySelectorAll('.pick:checked'), function (c) { return c.value; });
+    }
+
+    async function setStatus(ids, status) {
+      var r = await sb.rpc('admin_set_status', { targets: ids, new_status: status });
+      if (r.error) return alert(t('errorPrefix') + r.error.message);
+      render();
+    }
+
+    paint();
+
+    main.querySelector('.chips').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-filter]');
+      if (!chip) return;
+      staffFilter = chip.dataset.filter;
+      main.querySelectorAll('.chip').forEach(function (c) { c.setAttribute('aria-selected', String(c === chip)); });
+      paint();
+    });
+    document.getElementById('staff-search').addEventListener('input', function (e) { query = e.target.value; paint(); });
+    main.querySelector('.card').addEventListener('change', function (e) {
+      if (e.target.id === 'select-all') {
+        rows.querySelectorAll('.pick').forEach(function (c) { c.checked = e.target.checked; });
+      }
+      if (e.target.id === 'select-all' || e.target.classList.contains('pick')) bulkBtn.disabled = picked().length === 0;
+    });
+    bulkBtn.addEventListener('click', function () {
+      var ids = picked();
+      if (ids.length) { bulkBtn.disabled = true; setStatus(ids, 'approved'); }
+    });
+
+    rows.addEventListener('click', async function (e) {
+      var btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      var s = all.filter(function (x) { return x.user_id === btn.dataset.id; })[0];
+      var name = s.display_name || s.email;
+      var action = btn.dataset.action;
+      var r;
+
+      if (action === 'reset') {
+        var pw = prompt(t('resetPasswordPrompt').replace('{name}', name));
+        if (pw === null) return;
+        r = await sb.rpc('admin_reset_password', { target: s.user_id, new_password: pw });
+        if (r.error) return alert(t('errorPrefix') + r.error.message);
+        return alert(t('resetPasswordDone'));
+      }
+      if (action !== 'approved' && !confirm(t('confirmAction').replace('{action}', btn.textContent).replace('{name}', name))) return;
+      btn.disabled = true;
+      if (action === 'role-admin' || action === 'role-staff') {
+        r = await sb.rpc('admin_set_role', { target: s.user_id, new_role: action === 'role-admin' ? 'admin' : 'staff' });
+        if (r.error) return alert(t('errorPrefix') + r.error.message);
+        return render();
+      }
+      setStatus([s.user_id], action);
+    });
+  }
+
   // Boot ---------------------------------------------------------------------
 
   langBtn.addEventListener('click', function () {
@@ -657,7 +928,8 @@
       // Supabase also fires SIGNED_IN when a tab regains focus; only re-render when the
       // user actually changes so a half-filled form is not wiped.
       if (event === 'INITIAL_SESSION' || before !== after) {
-        staffOk = null;
+        me = null;
+        pendingCount = 0;
         render();
       } else {
         updateHeader();
