@@ -36,7 +36,7 @@
   var BALANCE_LEVELS = ['balanced', 'slightly', 'extremely'];
 
   var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'bmi', 'smm_kg', 'fat_mass_kg', 'grip_right_kg', 'grip_left_kg',
-    'chair_stand_s', 'gait_speed_ms', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_chair_s', 'sixmwt_m']
+    'sppb_tandem_s', 'sppb_gait_s', 'sppb_chair_s', 'sixmwt_m']
     .concat(SEGMENTS.map(function (s) { return s[0]; }));
 
   // Helpers ------------------------------------------------------------------
@@ -569,16 +569,14 @@
         (list.length ? '<div class="table-wrap"><table><thead><tr>' +
           '<th>' + esc(t('assessedOn')) + '</th><th>' + esc(t('liveResult')) + '</th>' +
           '<th class="num">SARC-F</th>' +
-          '<th class="num">' + esc(t('grip')) + '</th><th class="num hide-sm">' + esc(t('chairStand')) + '</th>' +
-          '<th class="num hide-sm">' + esc(t('gaitSpeed')) + '</th></tr></thead><tbody>' +
+          '<th class="num">' + esc(t('grip')) + '</th><th class="num hide-sm">SPPB</th></tr></thead><tbody>' +
           list.map(function (a) {
             return '<tr class="clickable" data-id="' + esc(a.id) + '">' +
               '<td class="nowrap"><a href="#/assessment/' + esc(a.id) + '">' + fmtDate(a.assessed_on) + '</a></td>' +
               '<td>' + badge(a.result) + '</td>' +
               '<td class="num">' + dash(AWGS.sarcFTotal(a)) + '</td>' +
               '<td class="num">' + dash(a.grip_kg) + '</td>' +
-              '<td class="num hide-sm">' + dash(a.chair_stand_s) + '</td>' +
-              '<td class="num hide-sm">' + dash(a.gait_speed_ms) + '</td></tr>';
+              '<td class="num hide-sm">' + dash(a.sppb) + '</td></tr>';
           }).join('') + '</tbody></table></div>'
         : '<p class="muted">' + esc(t('noAssessments')) + '</p>') +
       '</div>' +
@@ -669,8 +667,8 @@
     var c = cutoffsFor(patientAge(p));
     var measures = [
       { key: 'grip_kg', label: t('grip'), unit: t('kg'), digits: 1, sign: 1, mcid: null, cutoff: c.grip[p.sex], low: function (v) { return v < c.grip[p.sex]; }, op: '<' },
-      { key: 'chair_stand_s', label: t('chairStand'), unit: t('secShort'), digits: 1, sign: -1, mcid: MC.chairStand, cutoff: c.chairStand, low: function (v) { return v >= c.chairStand; }, op: '≥' },
-      { key: 'gait_speed_ms', label: t('gaitSpeed'), unit: 'm/s', digits: 2, sign: 1, mcid: MC.gaitSpeed, cutoff: c.gaitSpeed, low: function (v) { return v < c.gaitSpeed; }, op: '<' },
+      { key: 'sppb_gait_s', label: 'SPPB: ' + t('sppbGait') + ' (s)', unit: t('secShort'), digits: 2, sign: -1, mcid: null, cutoff: null, low: function () { return false; }, op: '' },
+      { key: 'sppb_chair_s', label: 'SPPB: ' + t('sppbChair') + ' (s)', unit: t('secShort'), digits: 2, sign: -1, mcid: null, cutoff: null, low: function () { return false; }, op: '' },
       { key: 'sppb', label: t('sppb'), unit: t('pointsShort'), digits: 0, sign: 1, mcid: MC.sppb, cutoff: c.sppb, low: function (v) { return c.sppb !== null && v <= c.sppb; }, op: '≤', max: 12 },
       { key: 'smm_kg', label: t('smm'), unit: t('kg'), digits: 1, sign: 1, mcid: null, cutoff: null, low: function () { return false; }, op: '' },
       { key: 'asmi', label: 'ASMI (BIA)', unit: 'kg/m²', digits: 2, sign: 1, mcid: null, cutoff: c.asmi.BIA[p.sex], low: function (v) { return v < c.asmi.BIA[p.sex]; }, op: '<' },
@@ -946,12 +944,6 @@
         '</fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
-          '<div class="test-block">' +
-            numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120 }) +
-            '<p id="sts-out" class="test-out"></p></div>' +
-          '<div class="test-block">' +
-            numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5 }) +
-            '<p id="gait-out" class="test-out"></p></div>' +
           '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
             '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
               '<div class="form-grid">' +
@@ -1011,8 +1003,6 @@
       // Live interpretation under each test
       document.getElementById('grip-out').innerHTML = a.grip_kg === null ? ''
         : '<strong>' + esc(t('gripBest')) + ' ' + a.grip_kg + ' ' + esc(t('kg')) + '</strong> ' + interpHtml(interpret('grip', a, r, age, sex));
-      document.getElementById('sts-out').innerHTML = interpHtml(interpret('sts', a, r, age, sex));
-      document.getElementById('gait-out').innerHTML = interpHtml(interpret('gait', a, r, age, sex));
       var sp = AWGS.sppbScore(a);
       form.sppb_semi_tandem.disabled = form.sppb_side_by_side.value !== '1';
       form.sppb_tandem_s.disabled = form.sppb_semi_tandem.disabled || form.sppb_semi_tandem.value !== '1';
@@ -1138,10 +1128,8 @@
           row('ASM/BMI', r.asmBmi === null ? null : r.asmBmi.toFixed(2), c && m ? '< ' + c.asmBmi[m][sex] : '', r.asmBmi === null || !c || !m ? null : r.asmBmi < c.asmBmi[m][sex]) +
           BALANCE_FIELDS.map(function (b) { return a[b[0]] ? row(t('bodyBalance') + ': ' + t(b[1]), t('balance_' + a[b[0]]), '', a[b[0]] !== 'balanced', ['⚠', '✓']) : ''; }).join('') +
           group(sectionName('secPerformance')) +
-          row(t('chairStand'), a.chair_stand_s, c ? '≥ ' + c.chairStand : '', r.lowChairStand) +
-          interpRow(interpret('sts', a, r, age, sex)) +
-          row(t('gaitSpeed'), a.gait_speed_ms, c ? '< ' + c.gaitSpeed.toFixed(1) : '', r.lowGaitSpeed) +
-          interpRow(interpret('gait', a, r, age, sex)) +
+          (a.chair_stand_s !== null && a.chair_stand_s !== undefined ? row(t('chairStand'), a.chair_stand_s, c ? '≥ ' + c.chairStand : '', r.lowChairStand) + interpRow(interpret('sts', a, r, age, sex)) : '') +  // older records only
+          (a.gait_speed_ms !== null && a.gait_speed_ms !== undefined ? row(t('gaitSpeed'), a.gait_speed_ms, c ? '< ' + c.gaitSpeed.toFixed(1) : '', r.lowGaitSpeed) + interpRow(interpret('gait', a, r, age, sex)) : '') +
           row(t('sppb'), a.sppb === null || a.sppb === undefined ? null : a.sppb + ' / 12', c && c.sppb !== null ? '≤ ' + c.sppb : '', r.lowSppb) +
           (sp.total !== null ? '<tr class="sub"><td colspan="4" class="small muted">' +
             esc(t('sppbBalance')) + ' ' + sp.balance + '/4 · ' + esc(t('sppbGaitShort')) + ' ' + sp.gait + '/4 · ' +
