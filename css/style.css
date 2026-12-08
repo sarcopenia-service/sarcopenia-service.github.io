@@ -404,3 +404,13 @@ details summary { cursor: pointer; }
 /* Assessment sections are numbered by CSS so a hidden section (SARC-F on reassessment) is skipped */
 #assess-form { counter-reset: sec; }
 #assess-form .numbered legend::before { counter-increment: sec; content: counter(sec) ". "; }
+
+/* Equal-width segments: the visit-type toggle fills its field evenly, and every SARC-F
+   control has the same width so the answer columns line up row to row. */
+.field > .segctl { display: grid; grid-template-columns: repeat(2, 1fr); }
+.field > .segctl span { text-align: center; padding: 9px 12px; }
+.sarcf-row .segctl { display: grid; grid-template-columns: repeat(3, 1fr); width: 440px; max-width: 100%; }
+.sarcf-row .segctl span { text-align: center; }
+@media (max-width: 640px) {
+  .sarcf-row .segctl { width: 100%; }
+}
