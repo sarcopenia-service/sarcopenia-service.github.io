@@ -201,6 +201,9 @@ alter table public.patients add column if not exists nationality text;
 alter table public.patients add column if not exists diagnosis text;
 alter table public.patients add column if not exists physician_id uuid references public.physicians (id) on delete set null;
 
+-- Physician typed by hand when "Other" is chosen instead of one from the list.
+alter table public.patients add column if not exists physician_other text;
+
 -- First and last name in separate fields; display_name keeps "first last" for lists and search.
 alter table public.patients add column if not exists first_name text;
 alter table public.patients add column if not exists last_name text;

@@ -339,13 +339,17 @@
     return { list: res.data, byId: byId };
   }
 
-  function physicianName(docs, id) { return id && docs.byId[id] ? docs.byId[id].name : null; }
+  // A patient's physician: one from the list, or the name typed under "Other".
+  function physicianName(docs, p) {
+    if (p.physician_id && docs.byId[p.physician_id]) return docs.byId[p.physician_id].name;
+    return p.physician_other || null;
+  }
 
   async function viewPatients(seq) {
     showLoading();
     var results = await Promise.all([
       sb.from('patients')
-        .select('id, code, display_name, sex, birth_date, age_years, age_recorded_on, physician_id, created_at, assessments(assessed_on, result, created_at)')
+        .select('id, code, display_name, sex, birth_date, age_years, age_recorded_on, physician_id, physician_other, created_at, assessments(assessed_on, result, created_at)')
         .order('created_at', { ascending: false }),
       loadPhysicians()
     ]);
@@ -354,7 +358,7 @@
     if (res.error) throw res.error;
     var patients = res.data.map(function (p) {
       p.latest = p.assessments.slice().sort(latestFirst)[0] || null;
-      p.doctor = physicianName(docs, p.physician_id);
+      p.doctor = physicianName(docs, p);
       return p;
     });
 
@@ -413,7 +417,7 @@
     if (stale(seq)) return;
     if (results[0].error) throw results[0].error;
     if (id && !results[0].data) return showError(t('notFound'));
-    var p = results[0].data || { code: '', first_name: '', last_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null };
+    var p = results[0].data || { code: '', first_name: '', last_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null, physician_other: '' };
     var docs = results[1];
     var currentAge = id ? patientAge(p) : null;
     // Nationalities already used, offered as suggestions.
@@ -445,12 +449,14 @@
             '<label><input type="radio" name="sex" value="M" required' + (p.sex === 'M' ? ' checked' : '') + '> ' + esc(t('male')) + '</label>' +
             '<label><input type="radio" name="sex" value="F"' + (p.sex === 'F' ? ' checked' : '') + '> ' + esc(t('female')) + '</label>' +
           '</div></div>' +
-          '<div class="field"><label for="f-doctor">' + esc(t('physician')) + '</label>' +
-            '<select id="f-doctor" name="physician_id"><option value="">' + esc(t('notSpecified')) + '</option>' +
+          '<div class="field"><label for="f-doctor">' + esc(t('physician')) + ' *</label>' +
+            '<select id="f-doctor" name="physician_id" required><option value="">' + esc(t('choosePhysician')) + '</option>' +
             doctorOptions.map(function (d) {
               return '<option value="' + esc(d.id) + '"' + (d.id === p.physician_id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
-            }).join('') + '</select>' +
-            (docs.list.length ? '' : '<span class="hint">' + esc(isAdmin() ? t('noDoctorsAdmin') : t('noDoctors')) + '</span>') + '</div>' +
+            }).join('') +
+            '<option value="other"' + (p.physician_other ? ' selected' : '') + '>' + esc(t('otherPhysician')) + '</option></select>' +
+            '<input id="f-doctor-other" name="physician_other" maxlength="120" autocomplete="off" style="margin-top:6px"' +
+            ' placeholder="' + esc(t('otherPhysicianPh')) + '" aria-label="' + esc(t('otherPhysicianPh')) + '" value="' + esc(p.physician_other) + '"></div>' +
           '<div class="field"><label for="f-nationality">' + esc(t('nationality')) + '</label>' +
             '<input id="f-nationality" name="nationality" list="nationality-list" maxlength="60" value="' + esc(p.nationality) + '">' +
             '<datalist id="nationality-list">' + nationalities.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
@@ -469,6 +475,17 @@
       form.code.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('-');
       form.code.setCustomValidity('');
     });
+    // "Other" reveals a required box for typing the physician's name.
+    function syncOtherDoctor() {
+      var other = form.physician_id.value === 'other';
+      form.physician_other.hidden = !other;
+      form.physician_other.required = other;
+    }
+    form.physician_id.addEventListener('change', function () {
+      syncOtherDoctor();
+      if (form.physician_id.value === 'other') form.physician_other.focus();
+    });
+    syncOtherDoctor();
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       var btn = form.querySelector('button[type=submit]');
@@ -483,7 +500,8 @@
         last_name: last,
         display_name: first + ' ' + last,
         sex: form.sex.value,
-        physician_id: form.physician_id.value || null,
+        physician_id: form.physician_id.value && form.physician_id.value !== 'other' ? form.physician_id.value : null,
+        physician_other: form.physician_id.value === 'other' ? form.physician_other.value.trim() : null,
         nationality: form.nationality.value.trim() || null,
         diagnosis: form.diagnosis.value.trim() || null
       };
@@ -535,7 +553,7 @@
       '<div class="card"><div class="info-grid">' +
         '<div><div class="k">' + esc(t('age')) + '</div><div class="v">' + (age === null ? '–' : age + ' ' + esc(t('years'))) + '</div></div>' +
         '<div><div class="k">' + esc(t('sex')) + '</div><div class="v">' + esc(sexLabel(p.sex)) + '</div></div>' +
-        '<div><div class="k">' + esc(t('physician')) + '</div><div class="v">' + dash(physicianName(results[2], p.physician_id)) + '</div></div>' +
+        '<div><div class="k">' + esc(t('physician')) + '</div><div class="v">' + dash(physicianName(results[2], p)) + '</div></div>' +
         '<div><div class="k">' + esc(t('nationality')) + '</div><div class="v">' + dash(p.nationality) + '</div></div>' +
       '</div>' +
       (p.diagnosis ? '<div class="k small muted" style="margin-top:12px">' + esc(t('diagnosis')) + '</div>' +
