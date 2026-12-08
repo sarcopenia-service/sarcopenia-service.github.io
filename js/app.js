@@ -764,6 +764,10 @@
       a[k] = checked && a.visit_type === 'initial' ? Number(checked.value) : null;  // no SARC-F on reassessment
     });
     BALANCE_FIELDS.forEach(function (b) { a[b[0]] = form[b[0]].value || null; });
+    if (a.visit_type === 'reassessment' && !form.do_inbody.checked) {
+      ['height_cm', 'weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg'].concat(SEGMENTS.map(function (s) { return s[0]; }), BALANCE_FIELDS.map(function (b) { return b[0]; }))
+        .forEach(function (k) { a[k] = null; });
+    }
     // Muscle mass comes from InBody (BIA): ASM = both arms + both legs of Segmental Lean Analysis.
     a.asm_kg = AWGS.asmFromSegments(a);
     a.asm_method = a.asm_kg === null ? null : 'BIA';
@@ -930,7 +934,9 @@
             numberField('grip_left_kg', t('gripLeft'), { min: 0, max: 100 }) +
           '</div><p id="grip-out" class="test-out"></p></fieldset></div>' +
 
-        '<div class="card numbered"><fieldset><legend>' + esc(t('secMass')) + ' <span id="mass-optional" class="muted" hidden>(' + esc(t('optional')) + ')</span></legend>' +
+        '<div class="card numbered" id="card-mass"><fieldset><legend>' + esc(t('secMass')) + ' <span id="mass-optional" class="muted" hidden>(' + esc(t('optional')) + ')</span></legend>' +
+          '<label class="check" id="inbody-toggle" hidden><input type="checkbox" name="do_inbody"> ' + esc(t('doInbody')) + '</label>' +
+          '<div id="mass-body">' +
           '<div class="form-grid">' +
             numberField('height_cm', t('height'), { min: 80, max: 250, value: lastHeight }) +
             numberField('weight_kg', t('weight'), { min: 10, max: 300 }) +
@@ -952,9 +958,10 @@
                 '</select></div>';
             }).join('') +
           '</div>' +
+          '</div>' +
         '</fieldset></div>' +
 
-        '<div class="card numbered"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
+        '<div class="card numbered" id="card-perf"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
           '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
             '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
               '<div class="form-grid">' +
@@ -997,6 +1004,13 @@
       var reassess = (form.querySelector('input[name="visit_type"]:checked') || {}).value === 'reassessment';
       document.getElementById('card-screen').hidden = reassess;
       document.getElementById('mass-optional').hidden = !reassess;
+      // Reassessment: SPPB comes before InBody, and InBody stays folded until ticked.
+      var massCard = document.getElementById('card-mass'), perfCard = document.getElementById('card-perf');
+      var massFirst = massCard.compareDocumentPosition(perfCard) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (reassess && massFirst) perfCard.after(massCard);
+      if (!reassess && !massFirst) perfCard.before(massCard);
+      document.getElementById('inbody-toggle').hidden = !reassess;
+      document.getElementById('mass-body').hidden = reassess && !form.do_inbody.checked;
       if (!bmiTyped) {
         var calc = AWGS.bmi(form.weight_kg.value, form.height_cm.value);
         form.bmi.value = calc === null ? '' : calc;
