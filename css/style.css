@@ -1,68 +1,84 @@
+/* Navy blue + red clinical palette. Navy carries the UI; red is the brand highlight. */
 :root {
-  --bg: #f5f7f6;
+  --bg: #f3f6fb;
   --surface: #ffffff;
-  --surface-2: #eef2f0;
-  --text: #17201c;
-  --muted: #5b6862;
-  --border: #d9e0dc;
-  --accent: #0f766e;
+  --surface-2: #eaf0f8;
+  --text: #13213b;
+  --muted: #56647d;
+  --border: #d4dcea;
+  --accent: #0b4a94;
   --accent-text: #ffffff;
-  --accent-soft: #d7efec;
-  --danger: #b3261e;
+  --accent-soft: #dbe7f7;
+  --brand-red: #d3202f;
+  --topbar-bg: #0a3770;
+  --topbar-text: #ffffff;
+  --topbar-muted: #bccde6;
+  --topbar-hover: rgba(255, 255, 255, .12);
+  --danger: #c0202d;
   --ok: #1e7b45;
   --ok-soft: #dcf1e3;
   --warn: #9a5b00;
   --warn-soft: #fbedd3;
-  --bad: #b3261e;
-  --bad-soft: #f9dedb;
-  --neutral-soft: #e7ebe9;
+  --bad: #c0202d;
+  --bad-soft: #fbe0e2;
+  --neutral-soft: #e6ebf3;
   --radius: 10px;
-  --shadow: 0 1px 2px rgba(16, 24, 20, .06), 0 2px 8px rgba(16, 24, 20, .05);
+  --shadow: 0 1px 2px rgba(10, 30, 70, .06), 0 2px 8px rgba(10, 30, 70, .05);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1412;
-    --surface: #171e1b;
-    --surface-2: #1f2824;
-    --text: #e6ece9;
-    --muted: #9aa8a1;
-    --border: #2c3833;
-    --accent: #3fb8ab;
-    --accent-text: #06201d;
-    --accent-soft: #163a36;
-    --danger: #f2867c;
+    --bg: #0b111d;
+    --surface: #121a2a;
+    --surface-2: #1a2438;
+    --text: #e4eaf5;
+    --muted: #9aa7bf;
+    --border: #27334b;
+    --accent: #6ea8f0;
+    --accent-text: #071a33;
+    --accent-soft: #16294a;
+    --brand-red: #ff5c68;
+    --topbar-bg: #0d1b33;
+    --topbar-text: #e4eaf5;
+    --topbar-muted: #9aa7bf;
+    --topbar-hover: rgba(255, 255, 255, .08);
+    --danger: #ff7b85;
     --ok: #6fd39a;
     --ok-soft: #173525;
     --warn: #f0b75c;
     --warn-soft: #3a2a10;
-    --bad: #f2867c;
-    --bad-soft: #3d1c19;
-    --neutral-soft: #26302c;
+    --bad: #ff7b85;
+    --bad-soft: #3d1a1e;
+    --neutral-soft: #222c40;
     --shadow: none;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1412;
-  --surface: #171e1b;
-  --surface-2: #1f2824;
-  --text: #e6ece9;
-  --muted: #9aa8a1;
-  --border: #2c3833;
-  --accent: #3fb8ab;
-  --accent-text: #06201d;
-  --accent-soft: #163a36;
-  --danger: #f2867c;
+  --bg: #0b111d;
+  --surface: #121a2a;
+  --surface-2: #1a2438;
+  --text: #e4eaf5;
+  --muted: #9aa7bf;
+  --border: #27334b;
+  --accent: #6ea8f0;
+  --accent-text: #071a33;
+  --accent-soft: #16294a;
+  --brand-red: #ff5c68;
+  --topbar-bg: #0d1b33;
+  --topbar-text: #e4eaf5;
+  --topbar-muted: #9aa7bf;
+  --topbar-hover: rgba(255, 255, 255, .08);
+  --danger: #ff7b85;
   --ok: #6fd39a;
   --ok-soft: #173525;
   --warn: #f0b75c;
   --warn-soft: #3a2a10;
-  --bad: #f2867c;
-  --bad-soft: #3d1c19;
-  --neutral-soft: #26302c;
+  --bad: #ff7b85;
+  --bad-soft: #3d1a1e;
+  --neutral-soft: #222c40;
   --shadow: none;
   color-scheme: dark;
 }
@@ -93,13 +109,19 @@ h3 { font-size: 1rem; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--topbar-bg);
+  color: var(--topbar-text);
+  border-bottom: 3px solid var(--brand-red);
 }
-.brand { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-weight: 700; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-text); }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--topbar-text); text-decoration: none; font-weight: 700; }
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--brand-red); color: #fff; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.user-email { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.user-email { color: var(--topbar-muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.topbar .btn-ghost { color: var(--topbar-text); border-color: rgba(255, 255, 255, .35); }
+.topbar .btn-ghost:hover { background: var(--topbar-hover); filter: none; }
+
+.login-title { margin: 0 0 16px; color: var(--accent); }
+.login-title::after { content: ""; display: block; width: 48px; height: 4px; margin-top: 10px; border-radius: 2px; background: var(--brand-red); }
 
 /* Buttons */
 .btn {
@@ -161,7 +183,8 @@ legend { font-weight: 600; font-size: 1.02rem; padding: 0; margin-bottom: 10px; 
   font-size: .85rem; line-height: 1.3;
 }
 .seg label .pts { font-weight: 700; color: var(--muted); font-size: .75rem; }
-.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { position: relative; }
+.seg input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }
 .seg input:checked + span { color: var(--accent); }
 .seg label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .seg label:has(input:focus-visible) { outline: 3px solid var(--accent-soft); }
@@ -210,10 +233,10 @@ tr.clickable:hover td { background: var(--surface-2); }
 
 /* Top navigation */
 .nav { display: flex; gap: 2px; }
-.nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 500; white-space: nowrap; }
-.nav a:hover { background: var(--surface-2); color: var(--text); }
-.nav a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
-.count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: var(--surface); font-size: .72rem; font-weight: 700; text-align: center; line-height: 18px; }
+.nav a { padding: 6px 10px; border-radius: 6px; color: var(--topbar-muted); text-decoration: none; font-size: .9rem; font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
+.nav a:hover { background: var(--topbar-hover); color: var(--topbar-text); }
+.nav a[aria-current="page"] { color: var(--topbar-text); border-bottom-color: var(--brand-red); border-radius: 6px 6px 0 0; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--brand-red); color: #fff; font-size: .72rem; font-weight: 700; text-align: center; line-height: 18px; }
 
 /* Staff admin */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }

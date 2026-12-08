@@ -202,8 +202,7 @@
     var signup = loginMode === 'signup';
     main.innerHTML =
       '<div class="login-wrap">' +
-        '<h1>' + esc(t('appName')) + '</h1>' +
-        '<p class="muted">' + esc(t('tagline')) + '</p>' +
+        '<h1 class="login-title">' + esc(t('appName')) + '</h1>' +
         '<form id="login-form" class="card stack" novalidate>' +
           '<h2>' + esc(signup ? t('signUp') : t('signIn')) + '</h2>' +
           (signup ? '<div class="field"><label for="login-name">' + esc(t('fullName')) + '</label>' +

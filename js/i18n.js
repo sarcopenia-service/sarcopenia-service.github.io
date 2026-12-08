@@ -5,7 +5,6 @@
   var STRINGS = {
     th: {
       appName: 'Sarcopenia Service',
-      tagline: 'ระบบคัดกรองและติดตามภาวะกล้ามเนื้อน้อย (AWGS 2019)',
       langToggle: 'EN',
       // Auth
       email: 'อีเมล',
@@ -170,7 +169,6 @@
     },
     en: {
       appName: 'Sarcopenia Service',
-      tagline: 'Sarcopenia screening and follow-up (AWGS 2019)',
       langToggle: 'ไทย',
       email: 'Email',
       password: 'Password',
