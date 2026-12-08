@@ -25,9 +25,9 @@
   var me = null;           // own public.staff row; null = not loaded yet for this session
   var pendingCount = 0;    // admins only: staff waiting for approval
   var renderSeq = 0;       // bumps on every render so slow requests can't paint over a newer page
-  var charts = [];
 
-  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'calf_cm', 'grip_kg', 'asm_kg', 'asmi', 'chair_stand_s', 'gait_speed_ms', 'sppb'];
+  var NUMERIC_FIELDS = ['weight_kg', 'height_cm', 'calf_cm', 'grip_right_kg', 'grip_left_kg', 'asm_kg', 'asmi',
+    'chair_stand_s', 'gait_speed_ms', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_chair_s'];
 
   // Helpers ------------------------------------------------------------------
 
@@ -83,11 +83,6 @@
 
   function showLoading() { main.innerHTML = '<p class="muted">' + esc(t('loading')) + '</p>'; }
 
-  function destroyCharts() {
-    charts.forEach(function (c) { c.destroy(); });
-    charts = [];
-  }
-
   function numberField(name, label, opts) {
     opts = opts || {};
     return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>' +
@@ -136,7 +131,6 @@
 
   async function render() {
     var seq = ++renderSeq;
-    destroyCharts();
     updateHeader();
     window.scrollTo(0, 0);
 
@@ -579,7 +573,7 @@
           }).join('') + '</tbody></table></div>'
         : '<p class="muted">' + esc(t('noAssessments')) + '</p>') +
       '</div>' +
-      '<div id="trend-card" class="card" hidden><h2>' + esc(t('trend')) + '</h2><div id="charts" class="charts"></div></div>';
+      '<div id="outcome-card" class="card" hidden></div>';
 
     document.getElementById('delete-patient').addEventListener('click', async function () {
       if (!confirm(t('confirmDeletePatient'))) return;
@@ -593,7 +587,7 @@
       });
     });
 
-    drawTrends(p, list.slice().reverse());
+    renderOutcomes(p, list.slice().reverse());
   }
 
   // Views: PM&R physicians (admins) -----------------------------------------
@@ -658,54 +652,92 @@
     return AWGS.CUTOFFS[AWGS.band(age)] || AWGS.CUTOFFS['65+'];
   }
 
-  function drawTrends(p, chronological) {
-    if (typeof Chart === 'undefined') return;
-    var sex = p.sex, c = cutoffsFor(patientAge(p));
-    var metrics = [
-      { key: 'grip_kg', label: t('grip'), cutoff: c.grip[sex] },
-      { key: 'calf_cm', label: t('calf'), cutoff: AWGS.SCREEN.calf[sex] },
-      { key: 'chair_stand_s', label: t('chairStand'), cutoff: c.chairStand },
-      { key: 'gait_speed_ms', label: t('gaitSpeed'), cutoff: c.gaitSpeed },
-      { key: 'sppb', label: t('sppb'), cutoff: c.sppb }
+  // Outcome bar charts on the patient page: one chart per test, one bar per visit.
+  // Visits can be toggled so any two (or more) can be compared, e.g. visit 1 vs visit 3.
+  function renderOutcomes(p, chronological) {
+    var box = document.getElementById('outcome-card');
+    var MC = AWGS.MEANINGFUL_CHANGE;
+    var c = cutoffsFor(patientAge(p));
+    var measures = [
+      { key: 'grip_kg', label: t('grip'), unit: t('kg'), digits: 1, sign: 1, mcid: null, cutoff: c.grip[p.sex], low: function (v) { return v < c.grip[p.sex]; }, op: '<' },
+      { key: 'chair_stand_s', label: t('chairStand'), unit: t('secShort'), digits: 1, sign: -1, mcid: MC.chairStand, cutoff: c.chairStand, low: function (v) { return v >= c.chairStand; }, op: '≥' },
+      { key: 'gait_speed_ms', label: t('gaitSpeed'), unit: 'm/s', digits: 2, sign: 1, mcid: MC.gaitSpeed, cutoff: c.gaitSpeed, low: function (v) { return v < c.gaitSpeed; }, op: '<' },
+      { key: 'sppb', label: t('sppb'), unit: t('pointsShort'), digits: 0, sign: 1, mcid: MC.sppb, cutoff: c.sppb, low: function (v) { return c.sppb !== null && v <= c.sppb; }, op: '≤', max: 12 }
     ];
-    var css = getComputedStyle(document.documentElement);
-    var accent = css.getPropertyValue('--accent').trim();
-    var bad = css.getPropertyValue('--bad').trim();
-    var muted = css.getPropertyValue('--muted').trim();
-    var grid = css.getPropertyValue('--border').trim();
-    var box = document.getElementById('charts');
-    var drawn = 0;
+    var has = function (a, k) { return a[k] !== null && a[k] !== undefined; };
+    var visits = chronological.map(function (a, i) { return { n: i + 1, a: a }; })
+      .filter(function (v) { return measures.some(function (m) { return has(v.a, m.key); }); });
+    if (!visits.length) return;
+    box.hidden = false;
+    var selected = visits.map(function (v) { return v.n; });
 
-    metrics.forEach(function (m) {
-      var pts = chronological.filter(function (a) { return a[m.key] !== null && a[m.key] !== undefined; });
-      if (pts.length < 2) return;
-      var wrap = document.createElement('div');
-      wrap.innerHTML = '<h3>' + esc(m.label) + '</h3><div class="chart-box"><canvas></canvas></div>';
-      box.appendChild(wrap);
-      var labels = pts.map(function (a) { return fmtDate(a.assessed_on); });
-      var datasets = [
-        { label: m.label, data: pts.map(function (a) { return Number(a[m.key]); }),
-          borderColor: accent, backgroundColor: accent, borderWidth: 2, pointRadius: 4, tension: 0 }
-      ];
-      if (m.cutoff !== null) {
-        datasets.push({ label: t('cutoff'), data: pts.map(function () { return m.cutoff; }),
-          borderColor: bad, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0 });
-      }
-      charts.push(new Chart(wrap.querySelector('canvas'), {
-        type: 'line',
-        data: { labels: labels, datasets: datasets },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: false,
-          plugins: { legend: { labels: { color: muted, boxWidth: 12 } } },
-          scales: {
-            x: { ticks: { color: muted }, grid: { color: grid } },
-            y: { ticks: { color: muted }, grid: { color: grid } }
+    function paint() {
+      var chosen = visits.filter(function (v) { return selected.indexOf(v.n) !== -1; });
+      box.querySelector('.visit-chips').innerHTML = visits.map(function (v) {
+        return '<label class="chip"><input type="checkbox" value="' + v.n + '"' + (selected.indexOf(v.n) !== -1 ? ' checked' : '') + '> ' +
+          esc(t('visitN').replace('{n}', v.n)) + ' <span class="muted">' + fmtDate(v.a.assessed_on) + '</span></label>';
+      }).join('');
+
+      box.querySelector('.outcome-charts').innerHTML = measures.map(function (m) {
+        var pts = chosen.filter(function (v) { return has(v.a, m.key); });
+        if (!pts.length) return '';
+        var vals = pts.map(function (v) { return Number(v.a[m.key]); });
+        var top = m.max || Math.max.apply(null, vals.concat(m.cutoff === null ? [] : [m.cutoff])) * 1.15 || 1;
+        var cutPct = m.cutoff === null ? null : Math.min(100, m.cutoff / top * 100);
+
+        var summary = '';
+        if (pts.length >= 2) {
+          var first = pts[0], last = pts[pts.length - 1];
+          var change = Number(last.a[m.key]) - Number(first.a[m.key]);
+          var gain = change * m.sign, verdict = '', cls = '';
+          if (m.mcid !== null) {
+            if (gain >= m.mcid - 1e-9) { verdict = t('out_better'); cls = 'ok'; }
+            else if (gain <= -m.mcid + 1e-9) { verdict = t('out_worse'); cls = 'bad'; }
+            else verdict = t('out_same');
           }
+          summary = '<p class="out-summary">' + esc(t('visitN').replace('{n}', first.n) + ' → ' + t('visitN').replace('{n}', last.n)) + ': ' +
+            '<strong>' + (change > 0 ? '+' : '') + change.toFixed(m.digits) + ' ' + esc(m.unit) + '</strong>' +
+            (verdict ? ' · <span class="interp ' + cls + '">' + esc(verdict) + '</span> <span class="muted">(' + esc(t('mcidIs').replace('{v}', m.mcid + ' ' + m.unit)) + ')</span>'
+                     : ' <span class="muted">(' + esc(t('outNoMcid')) + ')</span>') + '</p>';
         }
-      }));
-      drawn++;
+
+        return '<div class="out-chart"><h3>' + esc(m.label) + '</h3>' +
+          '<div class="obars" role="img" aria-label="' + esc(m.label + ': ' + pts.map(function (v) { return t('visitN').replace('{n}', v.n) + ' ' + v.a[m.key]; }).join(', ')) + '">' +
+            (cutPct !== null ? '<div class="obar-cut" style="bottom:' + cutPct + '%"><span>' + esc(t('cutoff') + ' ' + m.op + ' ' + m.cutoff) + '</span></div>' : '') +
+            pts.map(function (v) {
+              var val = Number(v.a[m.key]), low = m.low(val);
+              return '<div class="obar" title="' + esc(t('visitN').replace('{n}', v.n) + ' · ' + fmtDate(v.a.assessed_on) + ': ' + val + ' ' + m.unit) + '">' +
+                '<span class="obar-col"><span class="obar-fill" style="height:' + Math.max(2, val / top * 100) + '%">' +
+                '<span class="obar-value' + (low ? ' low' : '') + '">' + val.toFixed(m.digits) + '</span></span></span>' +
+                '<span class="obar-label">' + esc(t('visitN').replace('{n}', v.n)) + '</span></div>';
+            }).join('') +
+          '</div>' + summary + '</div>';
+      }).join('') || '<p class="muted">' + esc(t('outNoData')) + '</p>';
+    }
+
+    box.innerHTML = '<h2>' + esc(t('outTitle')) + '</h2>' +
+      '<p class="muted small" style="margin:-4px 0 10px">' + esc(t('outPickHint')) + '</p>' +
+      '<div class="toolbar" style="justify-content:flex-start">' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-pick="all">' + esc(t('pickAll')) + '</button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-pick="ends">' + esc(t('pickFirstLast')) + '</button>' +
+      '</div>' +
+      '<div class="chips visit-chips"></div><div class="outcome-charts"></div>';
+
+    box.querySelector('.visit-chips').addEventListener('change', function (e) {
+      var n = Number(e.target.value);
+      if (e.target.checked) selected.push(n);
+      else selected = selected.filter(function (x) { return x !== n; });
+      selected.sort(function (a, b) { return a - b; });
+      paint();
     });
-    if (drawn) document.getElementById('trend-card').hidden = false;
+    box.querySelector('.toolbar').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pick]');
+      if (!b) return;
+      selected = b.dataset.pick === 'all' ? visits.map(function (v) { return v.n; })
+        : [visits[0].n, visits[visits.length - 1].n].filter(function (x, i, arr) { return arr.indexOf(x) === i; });
+      paint();
+    });
+    paint();
   }
 
   // Views: assessments -------------------------------------------------------
@@ -724,6 +756,17 @@
     a.asm_method = form.asm_method.value || null;
     if (!a.asm_method) { a.asm_kg = null; a.asmi = null; }
     if (a.asm_kg === null && a.asmi === null) a.asm_method = null;
+    a.grip_kg = AWGS.bestGrip(a.grip_right_kg, a.grip_left_kg);
+    // SPPB balance: a position not held for 10 s ends the test, so later parts are not recorded.
+    var yesNo = function (v) { return v === '' ? null : v === '1'; };
+    a.sppb_side_by_side = yesNo(form.sppb_side_by_side.value);
+    a.sppb_semi_tandem = a.sppb_side_by_side ? yesNo(form.sppb_semi_tandem.value) : null;
+    if (!a.sppb_semi_tandem) a.sppb_tandem_s = null;
+    a.sppb_gait_unable = form.sppb_gait_unable.checked || null;
+    a.sppb_chair_unable = form.sppb_chair_unable.checked || null;
+    if (a.sppb_gait_unable) a.sppb_gait_s = null;
+    if (a.sppb_chair_unable) a.sppb_chair_s = null;
+    a.sppb = AWGS.sppbScore(a).total;
     a.notes = form.notes.value.trim() || null;
     return a;
   }
@@ -734,6 +777,43 @@
     var text = state === null ? t('notDone') : state ? words[0] : words[1];
     return '<li><span>' + esc(label) + (detail ? ' <span class="muted small">' + esc(detail) + '</span>' : '') + '</span>' +
       '<span class="' + cls + '">' + esc(text) + '</span></li>';
+  }
+
+  // Interpretation of one test per the AWGS 2025 material: { tone: 'ok'|'bad'|'', text }.
+  // key: 'grip' | 'sts' | 'gait' | 'sppb'. r: AWGS.evaluate result. Returns null when not done.
+  function interpret(key, a, r, age, sex) {
+    var c = AWGS.CUTOFFS[r.band] || null;
+    if (key === 'grip') {
+      if (r.lowStrength === null) return null;
+      return r.lowStrength
+        ? { tone: 'bad', text: t('interpGripLow').replace('{c}', c.grip[sex]) }
+        : { tone: 'ok', text: t('interpGripNormal').replace('{c}', c.grip[sex]) };
+    }
+    if (key === 'sts') {
+      if (r.lowChairStand === null) return null;
+      var norm = AWGS.stsNorm(age);
+      var normText = norm ? ' ' + t('interpStsNorm').replace('{n}', norm) : '';
+      return r.lowChairStand
+        ? { tone: 'bad', text: t('interpStsLow').replace('{c}', c.chairStand) + normText }
+        : { tone: 'ok', text: t('interpStsNormal').replace('{c}', c.chairStand) + normText };
+    }
+    if (key === 'gait') {
+      if (r.lowGaitSpeed === null) return null;
+      return r.lowGaitSpeed
+        ? { tone: 'bad', text: t('interpGaitLow').replace('{c}', c.gaitSpeed.toFixed(1)) }
+        : { tone: 'ok', text: t('interpGaitNormal').replace('{c}', c.gaitSpeed.toFixed(1)) };
+    }
+    if (key === 'sppb') {
+      var band = AWGS.sppbBand(a.sppb);
+      if (!band) return null;
+      if (band === 'good') return { tone: 'ok', text: t('interpSppbGood') };
+      return { tone: 'bad', text: t('interpSppbLow') + (band === 'low_severe' ? ' ' + t('interpSppbSevere') : '') };
+    }
+    return null;
+  }
+
+  function interpHtml(x) {
+    return x ? '<span class="interp ' + x.tone + '">' + esc(x.text) + '</span>' : '';
   }
 
   // Section heading without its "1. " number, e.g. 'secStrength' -> 'Grip strength'.
@@ -839,9 +919,12 @@
           '</div>' +
         '</fieldset></div>' +
 
-        '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend><div class="form-grid">' +
-          numberField('grip_kg', t('grip'), { min: 0, max: 100, hint: t('gripHint') + ' · ' + lt(c.grip[sex]) }) +
-        '</div></fieldset></div>' +
+        '<div class="card"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
+          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('gripHint')) + ' · ' + esc(lt(c.grip[sex])) + '</p>' +
+          '<div class="form-grid">' +
+            numberField('grip_right_kg', t('gripRight'), { min: 0, max: 100 }) +
+            numberField('grip_left_kg', t('gripLeft'), { min: 0, max: 100 }) +
+          '</div><p id="grip-out" class="test-out"></p></fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secMass')) + ' <span class="muted small">(' + esc(t('secMassHint')) + ')</span></legend><div class="form-grid">' +
           '<div class="field"><label for="f-asm_method">' + esc(t('asmMethod')) + '</label>' +
@@ -853,11 +936,32 @@
         '</div><p id="mass-out" class="small muted" style="margin:8px 0 0"></p></fieldset></div>' +
 
         '<div class="card"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
-          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secPerformanceHint')) + '</p><div class="form-grid">' +
-          numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('cutoff') + ' ≥ ' + c.chairStand }) +
-          numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5, hint: lt(c.gaitSpeed.toFixed(1)) }) +
-          numberField('sppb', t('sppb'), { step: '1', min: 0, max: 12, hint: c.sppb === null ? t('sppbNoCutoff') : t('cutoff') + ' ≤ ' + c.sppb }) +
-        '</div></fieldset></div>' +
+          '<p class="small muted" style="margin:-4px 0 10px">' + esc(t('secPerformanceHint')) + '</p>' +
+          '<div class="test-block">' +
+            numberField('chair_stand_s', t('chairStand'), { min: 0, max: 120, hint: t('stsHint') + ' · ' + t('cutoff') + ' ≥ ' + c.chairStand }) +
+            '<p id="sts-out" class="test-out"></p></div>' +
+          '<div class="test-block">' +
+            numberField('gait_speed_ms', t('gaitSpeed'), { step: '0.01', min: 0, max: 5, hint: t('gaitHint') + ' · ' + lt(c.gaitSpeed.toFixed(1)) }) +
+            '<p id="gait-out" class="test-out"></p></div>' +
+          '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
+            '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
+              '<div class="form-grid">' +
+                ['sppb_side_by_side', 'sppb_semi_tandem'].map(function (k) {
+                  return '<div class="field"><label for="f-' + k + '">' + esc(t(k === 'sppb_side_by_side' ? 'sppbSide' : 'sppbSemi')) + '</label>' +
+                    '<select id="f-' + k + '" name="' + k + '"><option value="">' + esc(t('notDone')) + '</option>' +
+                    '<option value="1">' + esc(t('held10')) + '</option><option value="0">' + esc(t('notHeld10')) + '</option></select></div>';
+                }).join('') +
+                numberField('sppb_tandem_s', t('sppbTandem'), { step: '0.01', min: 0, max: 10, hint: t('sppbTandemHint') }) +
+              '</div></div>' +
+            '<div class="sppb-part"><div class="sppb-title">2. ' + esc(t('sppbGait')) + ' <span id="sppb-gait" class="muted small"></span></div>' +
+              '<div class="form-grid">' + numberField('sppb_gait_s', t('timeSec'), { step: '0.01', min: 0, max: 120, hint: t('sppbGaitHint') }) +
+                '<label class="check"><input type="checkbox" name="sppb_gait_unable"> ' + esc(t('unable')) + '</label></div></div>' +
+            '<div class="sppb-part"><div class="sppb-title">3. ' + esc(t('sppbChair')) + ' <span id="sppb-chair" class="muted small"></span></div>' +
+              '<div class="form-grid">' + numberField('sppb_chair_s', t('timeSec'), { step: '0.01', min: 0, max: 300, hint: t('sppbChairHint') }) +
+                '<label class="check"><input type="checkbox" name="sppb_chair_unable"> ' + esc(t('unable')) + '</label></div></div>' +
+            '<p id="sppb-out" class="test-out"></p>' +
+          '</div>' +
+        '</fieldset></div>' +
 
         '<div class="card"><div class="field"><label for="f-notes">' + esc(t('notes')) + '</label>' +
           '<textarea id="f-notes" name="notes" maxlength="2000"></textarea></div>' +
@@ -887,6 +991,24 @@
       if (r.asmi !== null && a.asmi === null) derived.push('ASMI ' + r.asmi.toFixed(2));
       if (r.asmBmi !== null) derived.push('ASM/BMI ' + r.asmBmi.toFixed(2));
       document.getElementById('mass-out').textContent = derived.length ? t('derived') + ': ' + derived.join(' · ') : '';
+
+      // Live interpretation under each test
+      document.getElementById('grip-out').innerHTML = a.grip_kg === null ? ''
+        : '<strong>' + esc(t('gripBest')) + ' ' + a.grip_kg + ' ' + esc(t('kg')) + '</strong> ' + interpHtml(interpret('grip', a, r, age, sex));
+      document.getElementById('sts-out').innerHTML = interpHtml(interpret('sts', a, r, age, sex));
+      document.getElementById('gait-out').innerHTML = interpHtml(interpret('gait', a, r, age, sex));
+      var sp = AWGS.sppbScore(a);
+      form.sppb_semi_tandem.disabled = form.sppb_side_by_side.value !== '1';
+      form.sppb_tandem_s.disabled = form.sppb_semi_tandem.disabled || form.sppb_semi_tandem.value !== '1';
+      form.sppb_gait_s.disabled = form.sppb_gait_unable.checked;
+      form.sppb_chair_s.disabled = form.sppb_chair_unable.checked;
+      ['balance', 'gait', 'chair'].forEach(function (k) {
+        document.getElementById('sppb-' + k).textContent = sp[k] === null ? '' : sp[k] + ' / 4';
+      });
+      document.getElementById('sppb-out').innerHTML = sp.total === null
+        ? (sp.balance !== null || sp.gait !== null || sp.chair !== null ? '<span class="muted">' + esc(t('sppbIncomplete')) + '</span>' : '')
+        : '<strong>SPPB ' + sp.total + ' / 12</strong> ' + interpHtml(interpret('sppb', a, r, age, sex));
+
       panel.innerHTML = resultPanel(a, r, r.result, age);
       return { a: a, r: r };
     }
@@ -942,6 +1064,8 @@
         '<td class="muted small">' + esc(cutoff || '') + '</td><td class="' + cls + '">' + esc(text) + '</td></tr>';
     }
     function group(title) { return '<tr class="group"><th colspan="4">' + esc(title) + '</th></tr>'; }
+    function interpRow(x) { return x ? '<tr class="sub"><td colspan="4">' + interpHtml(x) + '</td></tr>' : ''; }
+    var sp = AWGS.sppbScore(a);
     var pn = [t('positive'), t('negative')];
     var m = a.asm_method;
 
@@ -963,7 +1087,10 @@
           row('SARC-CalF', r.sarcCalF, '≥ ' + S.sarcCalF, r.sarcCalF === null ? null : r.sarcCalF >= S.sarcCalF, pn) +
           row(t('fingerRing'), r.fingerRingGap === null ? null : (r.fingerRingGap ? t('fingerRingGap') : t('fingerRingNoGap')), '', r.fingerRingGap, pn) +
           group(sectionName('secStrength')) +
-          row(t('grip'), a.grip_kg, c ? '< ' + c.grip[sex] : '', r.lowStrength) +
+          (a.grip_right_kg !== null && a.grip_right_kg !== undefined ? row(t('gripRight'), a.grip_right_kg) : '') +
+          (a.grip_left_kg !== null && a.grip_left_kg !== undefined ? row(t('gripLeft'), a.grip_left_kg) : '') +
+          row(t('gripBest'), a.grip_kg, c ? '< ' + c.grip[sex] : '', r.lowStrength) +
+          interpRow(interpret('grip', a, r, age, sex)) +
           group(sectionName('secMass')) +
           row(t('asmMethod'), m) +
           row(t('asmKg'), a.asm_kg) +
@@ -971,8 +1098,14 @@
           row('ASM/BMI', r.asmBmi === null ? null : r.asmBmi.toFixed(2), c && m ? '< ' + c.asmBmi[m][sex] : '', r.asmBmi === null || !c || !m ? null : r.asmBmi < c.asmBmi[m][sex]) +
           group(sectionName('secPerformance')) +
           row(t('chairStand'), a.chair_stand_s, c ? '≥ ' + c.chairStand : '', r.lowChairStand) +
+          interpRow(interpret('sts', a, r, age, sex)) +
           row(t('gaitSpeed'), a.gait_speed_ms, c ? '< ' + c.gaitSpeed.toFixed(1) : '', r.lowGaitSpeed) +
-          row(t('sppb'), a.sppb, c && c.sppb !== null ? '≤ ' + c.sppb : '', r.lowSppb) +
+          interpRow(interpret('gait', a, r, age, sex)) +
+          row(t('sppb'), a.sppb === null || a.sppb === undefined ? null : a.sppb + ' / 12', c && c.sppb !== null ? '≤ ' + c.sppb : '', r.lowSppb) +
+          (sp.total !== null ? '<tr class="sub"><td colspan="4" class="small muted">' +
+            esc(t('sppbBalance')) + ' ' + sp.balance + '/4 · ' + esc(t('sppbGaitShort')) + ' ' + sp.gait + '/4 · ' +
+            esc(t('sppbChairShort')) + ' ' + sp.chair + '/4</td></tr>' : '') +
+          interpRow(interpret('sppb', a, r, age, sex)) +
         '</tbody></table></div></div>' +
         (a.notes ? '<div class="card"><h3>' + esc(t('notes')) + '</h3><p style="margin:0;white-space:pre-wrap">' + esc(a.notes) + '</p></div>' : '') +
       '</div><aside class="card result-panel">' + resultPanel(a, r, a.result, age) + '</aside></div>';
@@ -1002,14 +1135,6 @@
   // Order of results in the breakdown: most serious first.
   var RESULT_ORDER = ['sarcopenia', 'possible', 'low_strength_only', 'low_mass_only', 'at_risk',
     'needs_assessment', 'no_sarcopenia', 'case_negative', 'incomplete', 'not_applicable', 'severe'];
-
-  // Days after the latest assessment before a recheck is due (AWGS 2025: function every
-  // 8-12 weeks once low grip is found; grip yearly when only at risk).
-  var FOLLOW_UP_DAYS = { sarcopenia: 84, possible: 84, low_strength_only: 84, at_risk: 365 };
-
-  function daysBetween(fromIso, toIso) {
-    return Math.round((new Date(toIso + 'T00:00:00') - new Date(fromIso + 'T00:00:00')) / 86400000);
-  }
 
   function downloadCsv(filename, header, rows) {
     var cell = function (v) {
@@ -1070,81 +1195,6 @@
     });
     var monthMax = Math.max.apply(null, [1].concat(months.map(function (m) { return m.n; })));
 
-    // By physician
-    var byDoctor = {};
-    patients.forEach(function (p) {
-      var row = byDoctor[p.doctor] = byDoctor[p.doctor] || { name: p.doctor, patients: 0, sarcopenia: 0, possible: 0, last: null };
-      row.patients++;
-      if (p.latest && p.latest.result === 'sarcopenia') row.sarcopenia++;
-      if (p.latest && p.latest.result === 'possible') row.possible++;
-      if (p.latest && (!row.last || p.latest.assessed_on > row.last)) row.last = p.latest.assessed_on;
-    });
-    var doctorRows = Object.keys(byDoctor).map(function (k) { return byDoctor[k]; })
-      .sort(function (a, b) { return b.patients - a.patients || a.name.localeCompare(b.name, 'th'); });
-
-    // Overdue follow-ups
-    var due = assessed.filter(function (p) { return FOLLOW_UP_DAYS[p.latest.result]; }).map(function (p) {
-      return { p: p, overdue: daysBetween(p.latest.assessed_on, now) - FOLLOW_UP_DAYS[p.latest.result] };
-    }).filter(function (x) { return x.overdue > 0; }).sort(function (a, b) { return b.overdue - a.overdue; });
-
-    // Outcomes: first vs latest value for patients assessed at least twice. Physical
-    // performance uses the meaningful-change values from AWGS 2025 material; the AWGS
-    // result is compared by severity. Grip has no published MCID, so only its mean change is shown.
-    var MC = AWGS.MEANINGFUL_CHANGE;
-    var followed = patients.filter(function (p) { return p.history.length >= 2; });
-    var outcomeMeasures = [
-      { key: 'chair_stand_s', label: t('chairStand'), mcid: MC.chairStand, sign: -1, unit: t('secShort'), digits: 1 },
-      { key: 'gait_speed_ms', label: t('gaitSpeed'), mcid: MC.gaitSpeed, sign: 1, unit: 'm/s', digits: 2 },
-      { key: 'sppb', label: t('sppb'), mcid: MC.sppb, sign: 1, unit: t('pointsShort'), digits: 1 },
-      { key: 'grip_kg', label: t('grip'), mcid: null, sign: 1, unit: t('kg'), digits: 1 }
-    ];
-    var outcomes = outcomeMeasures.map(function (m) {
-      var o = { m: m, better: 0, same: 0, worse: 0, n: 0, sum: 0 };
-      followed.forEach(function (p) {
-        var vals = p.history.filter(function (a) { return a[m.key] !== null && a[m.key] !== undefined; });
-        if (vals.length < 2) return;
-        var change = Number(vals[0][m.key]) - Number(vals[vals.length - 1][m.key]);  // latest - first
-        var gain = change * m.sign;
-        o.n++;
-        o.sum += change;
-        if (m.mcid === null) return;
-        if (gain >= m.mcid - 1e-9) o.better++;
-        else if (gain <= -m.mcid + 1e-9) o.worse++;
-        else o.same++;
-      });
-      return o;
-    });
-    var SEVERITY = { sarcopenia: 4, severe: 4, possible: 3, low_strength_only: 3, low_mass_only: 2, at_risk: 2, no_sarcopenia: 1, case_negative: 1 };
-    var dx = { better: 0, same: 0, worse: 0, n: 0 };
-    followed.forEach(function (p) {
-      var ranked = p.history.filter(function (a) { return SEVERITY[a.result]; });
-      if (ranked.length < 2) return;
-      var first = SEVERITY[ranked[ranked.length - 1].result], last = SEVERITY[ranked[0].result];
-      dx.n++;
-      if (last < first) dx.better++; else if (last > first) dx.worse++; else dx.same++;
-    });
-
-    function outcomeRow(label, note, o, mean) {
-      var bar = o.n && (o.better + o.same + o.worse)
-        ? '<span class="stack">' + [['better', 'ok'], ['same', 'neutral'], ['worse', 'bad']].map(function (k) {
-            return o[k[0]] ? '<span class="stack-seg ' + k[1] + '" style="flex:' + o[k[0]] + '" title="' + esc(t('out_' + k[0]) + ': ' + o[k[0]]) + '"></span>' : '';
-          }).join('') + '</span>'
-        : '';
-      var counts = o.n
-        ? (o.better + o.same + o.worse
-            ? esc(t('out_better')) + ' ' + o.better + ' · ' + esc(t('out_same')) + ' ' + o.same + ' · ' + esc(t('out_worse')) + ' ' + o.worse
-            : '') + (mean ? (o.better + o.same + o.worse ? ' · ' : '') + esc(mean) : '') + ' <span class="muted">(' + o.n + ' ' + esc(t('people')) + ')</span>'
-        : '<span class="muted">' + esc(t('outNoData')) + '</span>';
-      return '<li><div class="out-head"><span class="out-label">' + esc(label) + '</span>' +
-        (note ? '<span class="muted small">' + esc(note) + '</span>' : '') + '</div>' + bar +
-        '<div class="small out-counts">' + counts + '</div></li>';
-    }
-    var meanText = function (o) {
-      if (!o.n) return '';
-      var v = o.sum / o.n;
-      return t('outMean') + ' ' + (v > 0 ? '+' : '') + v.toFixed(o.m.digits) + ' ' + o.m.unit;
-    };
-
     var tile = function (value, label, cls) {
       return '<div class="tile' + (cls ? ' ' + cls : '') + '"><div class="tile-num">' + value + '</div><div class="tile-label">' + esc(label) + '</div></div>';
     };
@@ -1154,19 +1204,6 @@
 
     main.innerHTML = adminTabs('summary') +
       '<div class="tiles">' + tile(patients.length, t('sumPatients')) + '</div>' +
-
-      '<div class="card"><h2>' + esc(t('outTitle')) + '</h2>' +
-        '<p class="muted small" style="margin:-4px 0 8px">' + esc(t('outHint').replace('{n}', followed.length)) + '</p>' +
-        '<div class="legend small">' + [['better', 'ok'], ['same', 'neutral'], ['worse', 'bad']].map(function (k) {
-          return '<span><i class="swatch ' + k[1] + '"></i>' + esc(t('out_' + k[0])) + '</span>';
-        }).join('') + '</div>' +
-        '<ul class="outcomes">' +
-          outcomeRow(t('outDiagnosis'), t('outDiagnosisNote'), dx, '') +
-          outcomes.map(function (o) {
-            var note = o.m.mcid === null ? t('outNoMcid') : 'MCID ' + o.m.mcid + ' ' + o.m.unit;
-            return outcomeRow(o.m.label, note, o, meanText(o));
-          }).join('') +
-        '</ul></div>' +
 
       '<div class="charts">' +
         '<div class="card"><h2>' + esc(t('sumLatestResult')) + '</h2>' +
@@ -1191,32 +1228,6 @@
         '</div>' +
       '</div>' +
 
-      '<div class="card"><div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">' + esc(t('sumDueTitle')) + '</h2></div>' +
-        '<p class="muted small" style="margin:0 0 10px">' + esc(t('sumDueHint')) + '</p>' +
-        (due.length ? '<div class="table-wrap"><table><thead><tr><th>HN</th><th>' + esc(t('fullName')) + '</th>' +
-          '<th class="hide-sm">' + esc(t('physician')) + '</th><th>' + esc(t('liveResult')) + '</th>' +
-          '<th class="hide-sm">' + esc(t('lastAssessment')) + '</th><th class="num">' + esc(t('sumOverdue')) + '</th></tr></thead><tbody>' +
-          due.map(function (x) {
-            return '<tr><td><a href="#/patient/' + esc(x.p.id) + '">' + esc(x.p.code) + '</a></td><td>' + dash(x.p.display_name) + '</td>' +
-              '<td class="hide-sm">' + esc(x.p.doctor) + '</td><td>' + badge(x.p.latest.result) + '</td>' +
-              '<td class="hide-sm nowrap">' + fmtDate(x.p.latest.assessed_on) + '</td>' +
-              '<td class="num">' + x.overdue + ' ' + esc(t('days')) + '</td></tr>';
-          }).join('') + '</tbody></table></div>'
-        : '<p class="muted">' + esc(t('sumNoneDue')) + '</p>') +
-      '</div>' +
-
-      '<div class="card"><h2>' + esc(t('sumByPhysician')) + '</h2>' +
-        (doctorRows.length ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('physician')) + '</th>' +
-          '<th class="num">' + esc(t('sumPatients')) + '</th><th class="num">Sarcopenia</th><th class="num">Possible</th>' +
-          '<th class="hide-sm">' + esc(t('lastAssessment')) + '</th></tr></thead><tbody>' +
-          doctorRows.map(function (r) {
-            return '<tr><td>' + esc(r.name) + '</td><td class="num">' + r.patients + '</td>' +
-              '<td class="num">' + r.sarcopenia + '</td><td class="num">' + r.possible + '</td>' +
-              '<td class="hide-sm nowrap">' + fmtDate(r.last) + '</td></tr>';
-          }).join('') + '</tbody></table></div>'
-        : '<p class="muted">' + esc(t('noPatients')) + '</p>') +
-      '</div>' +
-
       '<div class="card"><h2>' + esc(t('sumExport')) + '</h2>' +
         '<p class="muted small" style="margin:0 0 10px">' + esc(t('sumExportHint')) + '</p>' +
         '<div class="form-actions">' +
@@ -1237,8 +1248,9 @@
         }));
     });
     document.getElementById('export-assessments').addEventListener('click', function () {
-      var fields = ['weight_kg', 'height_cm', 'calf_cm', 'finger_ring_gap', 'grip_kg', 'asm_method', 'asm_kg', 'asmi',
-        'chair_stand_s', 'gait_speed_ms', 'sppb'];
+      var fields = ['weight_kg', 'height_cm', 'calf_cm', 'finger_ring_gap', 'grip_right_kg', 'grip_left_kg', 'grip_kg',
+        'asm_method', 'asm_kg', 'asmi', 'chair_stand_s', 'gait_speed_ms',
+        'sppb_side_by_side', 'sppb_semi_tandem', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_gait_unable', 'sppb_chair_s', 'sppb_chair_unable', 'sppb'];
       var rows = [];
       patients.forEach(function (p) {
         p.history.slice().reverse().forEach(function (a) {

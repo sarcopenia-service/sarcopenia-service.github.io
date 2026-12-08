@@ -100,6 +100,53 @@
     return { min: Math.round(p.min * w), max: p.max === null ? null : Math.round(p.max * w) };
   }
 
+  // SPPB (Guralnik 1994) from its three parts. Each part is null until it can be scored;
+  // total is null until all three are scored.
+  //   Balance: side-by-side 10 s = 1; semi-tandem 10 s = 1; tandem 10 s = 2, 3-9.99 s = 1, < 3 s = 0.
+  //            A position not held for 10 s ends the balance test.
+  //   Gait 4 m (faster of 2): < 4.82 s = 4, 4.82-6.20 = 3, 6.21-8.70 = 2, > 8.70 = 1, unable = 0.
+  //   Five chair stands: <= 11.19 s = 4, 11.20-13.69 = 3, 13.70-16.69 = 2, 16.70-60 = 1, > 60 or unable = 0.
+  function sppbScore(a) {
+    var s = { balance: null, gait: null, chair: null, total: null };
+    var side = a.sppb_side_by_side, semi = a.sppb_semi_tandem, tandem = num(a.sppb_tandem_s);
+    if (side === false) s.balance = 0;
+    else if (side === true && semi === false) s.balance = 1;
+    else if (side === true && semi === true && tandem !== null) s.balance = 2 + (tandem >= 10 ? 2 : tandem >= 3 ? 1 : 0);
+
+    var gait = num(a.sppb_gait_s);
+    if (a.sppb_gait_unable === true) s.gait = 0;
+    else if (gait !== null) s.gait = gait < 4.82 ? 4 : gait <= 6.20 ? 3 : gait <= 8.70 ? 2 : 1;
+
+    var chair = num(a.sppb_chair_s);
+    if (a.sppb_chair_unable === true) s.chair = 0;
+    else if (chair !== null) s.chair = chair < 11.20 ? 4 : chair < 13.70 ? 3 : chair < 16.70 ? 2 : chair <= 60 ? 1 : 0;
+
+    if (s.balance !== null && s.gait !== null && s.chair !== null) s.total = s.balance + s.gait + s.chair;
+    return s;
+  }
+
+  // SPPB total: 10-12 good lower-extremity function; <= 9 low physical performance;
+  // <= 8 also meets the EWGSOP2 severe-sarcopenia criterion.
+  function sppbBand(total) {
+    if (total === null || total === undefined) return null;
+    return total >= 10 ? 'good' : total === 9 ? 'low' : 'low_severe';
+  }
+
+  // Five-times sit-to-stand normative mean time by age decade (Bohannon 2006).
+  function stsNorm(age) {
+    if (age >= 60 && age < 70) return 11.4;
+    if (age >= 70 && age < 80) return 12.6;
+    if (age >= 80 && age < 90) return 14.8;
+    return null;
+  }
+
+  // Best grip from either hand.
+  function bestGrip(right, left) {
+    var r = num(right), l = num(left);
+    if (r === null && l === null) return null;
+    return Math.max(r === null ? -Infinity : r, l === null ? -Infinity : l);
+  }
+
   // sex: 'M' | 'F'. age: years at the assessment date. a: measurements (see supabase/schema.sql).
   function evaluate(sex, age, a) {
     var b = band(age);
@@ -189,6 +236,10 @@
     band: band,
     bmi: bmi,
     sarcFTotal: sarcFTotal,
+    sppbScore: sppbScore,
+    sppbBand: sppbBand,
+    stsNorm: stsNorm,
+    bestGrip: bestGrip,
     proteinGrams: proteinGrams,
     evaluate: evaluate
   };

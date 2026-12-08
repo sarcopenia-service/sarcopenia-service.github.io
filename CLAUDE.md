@@ -11,7 +11,6 @@
 ## Stack
 - Static site: HTML + CSS + vanilla JS (ไม่มี build step ไม่ต้องใช้ Node)
 - Supabase (Postgres + Auth + RLS) ผ่าน supabase-js v2 จาก CDN
-- Chart.js จาก CDN สำหรับกราฟแนวโน้ม
 - Hosting: GitHub Pages (branch `main`, root)
 - เครื่องนี้มี git และ gh (ติดตั้งผ่าน winget) ไม่มี Node และ Python
 
@@ -21,6 +20,8 @@
 - escape ข้อมูลผู้ใช้ด้วย `esc()` ทุกครั้งก่อนใส่ใน HTML
 - สิทธิ์ข้อมูลใช้ RLS + ตาราง `staff` (status: pending/approved/rejected/suspended, role: staff/admin) ใน `supabase/schema.sql` ห้ามใส่ service_role key ในโค้ด
 - ผู้ใช้ ~100 คน สมัครเองแล้วรอผู้ดูแล (3 คน) อนุมัติในหน้า #/staff ไม่พึ่งอีเมล (SMTP ฟรีของ Supabase ส่งถึงคนนอกทีมไม่ได้) ลืมรหัสผ่าน = ผู้ดูแลตั้งรหัสชั่วคราวผ่าน `admin_reset_password`
+- กราฟทั้งหมดเป็น HTML/CSS ล้วน (ไม่ใช้ Chart.js) ชื่อแบบทดสอบใช้ภาษาอังกฤษตามเอกสาร AWGS 2025 ทั้งสองภาษา
+- SPPB กรอก 3 ส่วน (balance, gait 4 m, chair stands) แล้ว `AWGS.sppbScore` คำนวณ; grip เก็บซ้าย/ขวา `grip_kg` = ค่าสูงสุด
 - `schema.sql` ต้อง idempotent เสมอ เพราะผู้ใช้อัปเดตฐานข้อมูลด้วยการรันทั้งไฟล์ซ้ำ
 - `tests/ui.html` สร้างจาก `index.html` (เปลี่ยน path และใช้ `tests/mock-supabase.js`) ถ้าแก้ index.html ต้องแก้ตามด้วย
 

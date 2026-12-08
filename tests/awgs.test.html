@@ -79,6 +79,33 @@
   check('SPPB 9 low at 70', ev('M', 70, { sppb: 9 }).lowSppb, true);
   check('SPPB has no cut-off at 55', ev('M', 55, { sppb: 5 }).lowSppb, null);
 
+  // SPPB scoring
+  var sp = AWGS.sppbScore;
+  check('SPPB empty -> all null', sp({}), { balance: null, gait: null, chair: null, total: null });
+  check('balance: side-by-side failed -> 0', sp({ sppb_side_by_side: false }).balance, 0);
+  check('balance: semi failed -> 1', sp({ sppb_side_by_side: true, sppb_semi_tandem: false }).balance, 1);
+  check('balance: tandem pending -> null', sp({ sppb_side_by_side: true, sppb_semi_tandem: true }).balance, null);
+  check('balance: tandem 10 s -> 4', sp({ sppb_side_by_side: true, sppb_semi_tandem: true, sppb_tandem_s: 10 }).balance, 4);
+  check('balance: tandem 3 s -> 3', sp({ sppb_side_by_side: true, sppb_semi_tandem: true, sppb_tandem_s: 3 }).balance, 3);
+  check('balance: tandem 2.9 s -> 2', sp({ sppb_side_by_side: true, sppb_semi_tandem: true, sppb_tandem_s: 2.9 }).balance, 2);
+  check('gait 4.81 s -> 4', sp({ sppb_gait_s: 4.81 }).gait, 4);
+  check('gait 4.82 s -> 3', sp({ sppb_gait_s: 4.82 }).gait, 3);
+  check('gait 6.21 s -> 2', sp({ sppb_gait_s: 6.21 }).gait, 2);
+  check('gait 8.71 s -> 1', sp({ sppb_gait_s: 8.71 }).gait, 1);
+  check('gait unable -> 0', sp({ sppb_gait_unable: true }).gait, 0);
+  check('chair 11.19 s -> 4', sp({ sppb_chair_s: 11.19 }).chair, 4);
+  check('chair 11.20 s -> 3', sp({ sppb_chair_s: 11.2 }).chair, 3);
+  check('chair 13.70 s -> 2', sp({ sppb_chair_s: 13.7 }).chair, 2);
+  check('chair 16.70 s -> 1', sp({ sppb_chair_s: 16.7 }).chair, 1);
+  check('chair 61 s -> 0', sp({ sppb_chair_s: 61 }).chair, 0);
+  check('SPPB total 4+3+2 = 9', sp({ sppb_side_by_side: true, sppb_semi_tandem: true, sppb_tandem_s: 10, sppb_gait_s: 5, sppb_chair_s: 14 }).total, 9);
+  check('SPPB band 10 good', AWGS.sppbBand(10), 'good');
+  check('SPPB band 9 low', AWGS.sppbBand(9), 'low');
+  check('SPPB band 8 low + severe criterion', AWGS.sppbBand(8), 'low_severe');
+  check('5xSTS norm age 75', AWGS.stsNorm(75), 12.6);
+  check('best grip of R 22 / L 25', AWGS.bestGrip(22, 25), 25);
+  check('best grip right only', AWGS.bestGrip(22, null), 22);
+
   // Helpers
   check('BMI 60 kg / 160 cm', AWGS.bmi(60, 160), 23.4);
   check('age before birthday', AWGS.ageOn('1950-06-15', '2026-06-14'), 75);

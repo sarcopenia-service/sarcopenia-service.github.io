@@ -211,6 +211,20 @@ legend { font-weight: 600; font-size: 1.02rem; padding: 0; margin-bottom: 10px; 
 .flag-ok { color: var(--ok); font-weight: 600; }
 .flag-na { color: var(--muted); }
 
+/* Per-test blocks and interpretations */
+.test-block { padding: 12px 0; border-top: 1px solid var(--border); }
+.test-block:first-of-type { border-top: 0; padding-top: 0; }
+.test-out { margin: 8px 0 0; font-size: .9rem; min-height: 0; }
+.test-out:empty { display: none; }
+.interp { display: inline; }
+.interp.ok { color: var(--ok); }
+.interp.bad { color: var(--bad); }
+.sppb-part { margin-top: 10px; }
+.sppb-title { font-weight: 600; font-size: .925rem; margin-bottom: 6px; }
+label.check { display: flex; align-items: center; gap: 8px; min-height: 40px; align-self: end; font-weight: 400; }
+label.check input { width: auto; min-height: 0; }
+tr.sub td { border-bottom: 1px solid var(--border); padding-top: 0; font-size: .85rem; }
+
 /* Exercise prescription */
 .rx { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--brand-red); border-radius: 8px; background: var(--surface-2); }
 .rx summary { font-weight: 600; color: var(--accent); }
@@ -291,6 +305,26 @@ tr.clickable:hover td { background: var(--surface-2); }
 .stack-seg:last-child { border-radius: 0 4px 4px 0; }
 .stack-seg:only-child { border-radius: 4px; }
 .out-counts { font-variant-numeric: tabular-nums; }
+
+/* Patient outcome bars: one bar per visit, cut-off as a dashed line */
+.outcome-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 24px; margin-top: 12px; }
+.out-chart h3 { font-size: .95rem; margin-bottom: 8px; }
+/* The plot area is exactly the bar area, so bar heights and the cut-off line share one scale. */
+.obars { position: relative; display: flex; align-items: flex-end; gap: 10px; height: 150px; margin-top: 22px; border-bottom: 1px solid var(--border); }
+.obar { flex: 1; max-width: 72px; height: 100%; display: flex; flex-direction: column; align-items: center; }
+.obar-col { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.obar-fill { position: relative; width: 70%; max-width: 40px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.obar-value { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 2px; padding: 0 3px; border-radius: 3px; background: var(--surface); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 1; }
+.obar-value.low { color: var(--bad); }
+.obar:hover .obar-fill { filter: brightness(1.15); }
+.obar-label { position: absolute; bottom: -22px; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.obar { position: relative; }
+.obar-cut { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--bad); pointer-events: none; }
+.obar-cut span { position: absolute; right: 0; top: -16px; font-size: .7rem; color: var(--bad); background: var(--surface); padding: 0 2px; }
+.out-summary { margin: 30px 0 0; font-size: .875rem; }
+.visit-chips .chip { display: inline-flex; align-items: center; gap: 6px; }
+.visit-chips .chip input { width: auto; min-height: 0; }
+.visit-chips .chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 
 /* Vertical bars (assessments per month) */
 .vbars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 180px; align-items: end; }

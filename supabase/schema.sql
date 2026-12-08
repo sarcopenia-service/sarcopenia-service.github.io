@@ -255,6 +255,18 @@ alter table public.assessments add column if not exists asm_kg numeric(4, 1) che
 alter table public.assessments add column if not exists criteria text not null default 'AWGS2025'
   check (criteria in ('AWGS2019', 'AWGS2025'));
 
+-- Handgrip per hand (grip_kg holds the best of the two) and the three SPPB parts
+-- (sppb holds the total the app calculates from them).
+alter table public.assessments add column if not exists grip_right_kg numeric(4, 1) check (grip_right_kg between 0 and 100);
+alter table public.assessments add column if not exists grip_left_kg numeric(4, 1) check (grip_left_kg between 0 and 100);
+alter table public.assessments add column if not exists sppb_side_by_side boolean;
+alter table public.assessments add column if not exists sppb_semi_tandem boolean;
+alter table public.assessments add column if not exists sppb_tandem_s numeric(4, 2) check (sppb_tandem_s between 0 and 10);
+alter table public.assessments add column if not exists sppb_gait_s numeric(5, 2) check (sppb_gait_s between 0 and 120);
+alter table public.assessments add column if not exists sppb_gait_unable boolean;
+alter table public.assessments add column if not exists sppb_chair_s numeric(5, 2) check (sppb_chair_s between 0 and 300);
+alter table public.assessments add column if not exists sppb_chair_unable boolean;
+
 alter table public.assessments drop constraint if exists assessments_result_check;
 alter table public.assessments add constraint assessments_result_check check (result in (
   'incomplete', 'not_applicable', 'case_negative', 'needs_assessment', 'no_sarcopenia', 'at_risk',
