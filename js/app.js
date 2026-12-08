@@ -952,7 +952,7 @@
                     '<option value="1">' + esc(t('held10')) + '</option><option value="0">' + esc(t('notHeld10')) + '</option></select></div>';
                 }).join('') +
                 numberField('sppb_tandem_s', t('sppbTandem'), { step: '0.01', min: 0, max: 10, hint: t('sppbTandemHint') }) +
-              '</div></div>' +
+              '</div><p id="balance-note" class="small muted" style="margin:6px 0 0"></p></div>' +
             '<div class="sppb-part"><div class="sppb-title">2. ' + esc(t('sppbGait')) + ' <span id="sppb-gait" class="muted small"></span></div>' +
               '<div class="form-grid">' + numberField('sppb_gait_s', t('timeSec'), { step: '0.01', min: 0, max: 120, hint: t('sppbGaitHint') }) +
                 '<label class="check"><input type="checkbox" name="sppb_gait_unable"> ' + esc(t('unable')) + '</label></div></div>' +
@@ -1000,6 +1000,13 @@
       var sp = AWGS.sppbScore(a);
       form.sppb_semi_tandem.disabled = form.sppb_side_by_side.value !== '1';
       form.sppb_tandem_s.disabled = form.sppb_semi_tandem.disabled || form.sppb_semi_tandem.value !== '1';
+      // Say why a balance position is locked: one not held for 10 s ends the balance test.
+      var side = form.sppb_side_by_side.value, semi = form.sppb_semi_tandem.value;
+      document.getElementById('balance-note').textContent =
+        side === '' ? t('balanceStartSide')
+        : side === '0' ? t('balanceEndSide')
+        : semi === '' ? t('balanceNeedSemi')
+        : semi === '0' ? t('balanceEndSemi') : '';
       form.sppb_gait_s.disabled = form.sppb_gait_unable.checked;
       form.sppb_chair_s.disabled = form.sppb_chair_unable.checked;
       ['balance', 'gait', 'chair'].forEach(function (k) {
