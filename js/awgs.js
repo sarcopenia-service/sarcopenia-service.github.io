@@ -140,6 +140,19 @@
     return null;
   }
 
+  // Appendicular skeletal muscle mass from InBody Segmental Lean Analysis: both arms + both legs.
+  // Null unless all four limbs are given.
+  var LIMBS = ['lean_right_arm_kg', 'lean_left_arm_kg', 'lean_right_leg_kg', 'lean_left_leg_kg'];
+  function asmFromSegments(a) {
+    var total = 0;
+    for (var i = 0; i < LIMBS.length; i++) {
+      var v = num(a[LIMBS[i]]);
+      if (v === null) return null;
+      total += v;
+    }
+    return round(total, 2);
+  }
+
   // Best grip from either hand.
   function bestGrip(right, left) {
     var r = num(right), l = num(left);
@@ -182,7 +195,11 @@
     if (screens.length) r.caseFinding = screens.indexOf(true) !== -1;
 
     // Muscle mass indices
-    var height = num(a.height_cm), asm = num(a.asm_kg), bodyMass = bmi(a.weight_kg, a.height_cm);
+    // ASM from InBody segmental lean mass (arms + legs) when not entered directly;
+    // BMI as read off the device when given, else from weight and height.
+    var height = num(a.height_cm), segAsm = asmFromSegments(a);
+    var asm = num(a.asm_kg) !== null ? num(a.asm_kg) : segAsm;
+    var bodyMass = num(a.bmi) !== null ? num(a.bmi) : bmi(a.weight_kg, a.height_cm);
     r.asmi = num(a.asmi);
     if (r.asmi === null && asm !== null && height) r.asmi = round(asm / Math.pow(height / 100, 2), 2);
     if (asm !== null && bodyMass) r.asmBmi = round(asm / bodyMass, 2);
@@ -193,7 +210,7 @@
     var grip = num(a.grip_kg);
     if (grip !== null) r.lowStrength = grip < c.grip[sex];
 
-    var method = a.asm_method;
+    var method = a.asm_method || (segAsm !== null ? 'BIA' : null);
     if (c.asmi[method]) {
       var massFlags = [];
       if (r.asmi !== null) massFlags.push(r.asmi < c.asmi[method][sex]);
@@ -240,6 +257,7 @@
     sppbBand: sppbBand,
     stsNorm: stsNorm,
     bestGrip: bestGrip,
+    asmFromSegments: asmFromSegments,
     proteinGrams: proteinGrams,
     evaluate: evaluate
   };

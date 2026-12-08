@@ -20,6 +20,7 @@ Web app for clinicians to screen and follow up sarcopenia using the AWGS 2025 cr
 - สรุปผลพร้อมคำแนะนำ และโปรแกรมออกกำลังกาย/โปรตีนที่คำนวณตามน้ำหนัก
 - หน้าผู้ป่วย: กราฟแท่ง Outcome ทุกครั้งที่ประเมิน เลือกครั้งที่จะเปรียบเทียบได้ (เช่น ครั้งที่ 1 กับ 3) พร้อมแปลผลตาม MCID
 - Handgrip แยกมือซ้าย/ขวา · SPPB กรอก 3 ส่วนแล้วคำนวณคะแนนให้ · มีการแปลผลแต่ละแบบทดสอบตามเอกสาร AWGS 2025
+- BIA ตามใบผล InBody: Weight, BMI, Skeletal Muscle Mass, Body Fat Mass, Segmental Lean Analysis 5 ส่วน, Body Balance Evaluation 3 ส่วน (ASM และ ASMI คำนวณให้) · 6MWT (ไม่บังคับ)
 - พิมพ์รายงานผลการประเมิน
 
 ## เกณฑ์ที่ใช้ (AWGS 2025)

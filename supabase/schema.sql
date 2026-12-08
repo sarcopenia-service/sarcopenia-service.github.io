@@ -267,6 +267,21 @@ alter table public.assessments add column if not exists sppb_gait_unable boolean
 alter table public.assessments add column if not exists sppb_chair_s numeric(5, 2) check (sppb_chair_s between 0 and 300);
 alter table public.assessments add column if not exists sppb_chair_unable boolean;
 
+-- BIA as reported by InBody, plus the optional 6-minute walk test. asm_kg / asmi are
+-- derived by the app from the four limb values (arms + legs) of Segmental Lean Analysis.
+alter table public.assessments add column if not exists bmi numeric(4, 1) check (bmi between 5 and 80);
+alter table public.assessments add column if not exists smm_kg numeric(4, 1) check (smm_kg between 1 and 100);
+alter table public.assessments add column if not exists fat_mass_kg numeric(4, 1) check (fat_mass_kg between 0 and 200);
+alter table public.assessments add column if not exists lean_right_arm_kg numeric(5, 2) check (lean_right_arm_kg between 0 and 30);
+alter table public.assessments add column if not exists lean_left_arm_kg numeric(5, 2) check (lean_left_arm_kg between 0 and 30);
+alter table public.assessments add column if not exists lean_trunk_kg numeric(5, 2) check (lean_trunk_kg between 0 and 100);
+alter table public.assessments add column if not exists lean_right_leg_kg numeric(5, 2) check (lean_right_leg_kg between 0 and 50);
+alter table public.assessments add column if not exists lean_left_leg_kg numeric(5, 2) check (lean_left_leg_kg between 0 and 50);
+alter table public.assessments add column if not exists balance_upper text check (balance_upper in ('balanced', 'slightly', 'extremely'));
+alter table public.assessments add column if not exists balance_lower text check (balance_lower in ('balanced', 'slightly', 'extremely'));
+alter table public.assessments add column if not exists balance_upper_lower text check (balance_upper_lower in ('balanced', 'slightly', 'extremely'));
+alter table public.assessments add column if not exists sixmwt_m numeric(5, 1) check (sixmwt_m between 0 and 1500);
+
 alter table public.assessments drop constraint if exists assessments_result_check;
 alter table public.assessments add constraint assessments_result_check check (result in (
   'incomplete', 'not_applicable', 'case_negative', 'needs_assessment', 'no_sarcopenia', 'at_risk',

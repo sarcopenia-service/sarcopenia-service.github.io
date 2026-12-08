@@ -22,6 +22,7 @@
 - ผู้ใช้ ~100 คน สมัครเองแล้วรอผู้ดูแล (3 คน) อนุมัติในหน้า #/staff ไม่พึ่งอีเมล (SMTP ฟรีของ Supabase ส่งถึงคนนอกทีมไม่ได้) ลืมรหัสผ่าน = ผู้ดูแลตั้งรหัสชั่วคราวผ่าน `admin_reset_password`
 - กราฟทั้งหมดเป็น HTML/CSS ล้วน (ไม่ใช้ Chart.js) ชื่อแบบทดสอบใช้ภาษาอังกฤษตามเอกสาร AWGS 2025 ทั้งสองภาษา
 - SPPB กรอก 3 ส่วน (balance, gait 4 m, chair stands) แล้ว `AWGS.sppbScore` คำนวณ; grip เก็บซ้าย/ขวา `grip_kg` = ค่าสูงสุด
+- Outcome ที่ต้องกรอก (*): SPPB, Grip, BIA (InBody ทุกช่อง); 6MWT ไม่บังคับ. ASM = แขน 2 + ขา 2 จาก Segmental Lean Analysis (`AWGS.asmFromSegments`) ใช้ BIA cut-offs
 - `schema.sql` ต้อง idempotent เสมอ เพราะผู้ใช้อัปเดตฐานข้อมูลด้วยการรันทั้งไฟล์ซ้ำ
 - `tests/ui.html` สร้างจาก `index.html` (เปลี่ยน path และใช้ `tests/mock-supabase.js`) ถ้าแก้ index.html ต้องแก้ตามด้วย
 

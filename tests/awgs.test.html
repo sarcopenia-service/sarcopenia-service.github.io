@@ -106,6 +106,14 @@
   check('best grip of R 22 / L 25', AWGS.bestGrip(22, 25), 25);
   check('best grip right only', AWGS.bestGrip(22, null), 22);
 
+  // InBody (BIA): ASM from segmental lean mass
+  var limbs = { lean_right_arm_kg: 2.1, lean_left_arm_kg: 2.0, lean_right_leg_kg: 6.0, lean_left_leg_kg: 5.9 };
+  check('ASM = arms + legs', AWGS.asmFromSegments(limbs), 16);
+  check('ASM null when a limb is missing', AWGS.asmFromSegments({ lean_right_arm_kg: 2 }), null);
+  check('ASMI from InBody segments (16 kg, 160 cm)', ev('M', 70, merge(limbs, { height_cm: 160 })).asmi, 6.25);
+  check('InBody segments imply BIA: man 70, ASMI 6.25 low', ev('M', 70, merge(limbs, { height_cm: 160, grip_kg: 25 })).result, 'sarcopenia');
+  check('device BMI is used for ASM/BMI', ev('M', 70, merge(limbs, { height_cm: 160, bmi: 20 })).asmBmi, 0.8);
+
   // Helpers
   check('BMI 60 kg / 160 cm', AWGS.bmi(60, 160), 23.4);
   check('age before birthday', AWGS.ageOn('1950-06-15', '2026-06-14'), 75);
