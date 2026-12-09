@@ -21,14 +21,14 @@ const TABS = {
     tab: 'Patients',
     columns: [
       ['hn', 'HN'], ['first_name', 'First name'], ['last_name', 'Last name'], ['age', 'Age (years)'],
-      ['sex', 'Sex'], ['nationality', 'Nationality'], ['diagnosis', 'Diagnosis'], ['physician', 'Physician']
+      ['sex', 'Sex'], ['nationality', 'Nationality'], ['care_setting', 'OPD/IPD'], ['diagnosis', 'Diagnosis'], ['physician', 'Physician']
     ]
   },
   assessments: {
     tab: 'Assessments',
     columns: [
       ['date', 'Date'], ['visit', 'Visit'], ['hn', 'HN'], ['first_name', 'First name'], ['last_name', 'Last name'],
-      ['age', 'Age (years)'], ['sex', 'Sex'], ['nationality', 'Nationality'], ['diagnosis', 'Diagnosis'],
+      ['age', 'Age (years)'], ['sex', 'Sex'], ['nationality', 'Nationality'], ['care_setting', 'OPD/IPD'], ['diagnosis', 'Diagnosis'],
       // InBody
       ['height_cm', 'Height (cm)'], ['weight_kg', 'Weight (kg)'], ['bmi', 'BMI (kg/m²)'], ['smm_kg', 'SMM (kg)'],
       ['fat_mass_kg', 'Body fat mass (kg)'], ['lean_right_arm_kg', 'Lean right arm (kg)'],

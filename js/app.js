@@ -63,6 +63,7 @@
 
   function sexLabel(sex) { return sex === 'M' ? t('male') : sex === 'F' ? t('female') : '–'; }
   function nationalityLabel(n) { return n === 'thai' ? t('thai') : n === 'foreign' ? t('foreign') : n || null; }
+  function careLabel(c) { return c === 'ipd' ? t('ipd') : c === 'opd' ? t('opd') : null; }
 
   function tone(result) {
     if (result === 'no_sarcopenia' || result === 'case_negative') return 'ok';
@@ -463,6 +464,10 @@
             '<label><input type="radio" name="nationality" value="thai"' + (p.nationality === 'thai' ? ' checked' : '') + '> ' + esc(t('thai')) + '</label>' +
             '<label><input type="radio" name="nationality" value="foreign"' + (p.nationality === 'foreign' ? ' checked' : '') + '> ' + esc(t('foreign')) + '</label>' +
           '</div></div>' +
+          '<div class="field"><span class="label">' + esc(t('careSetting')) + ' *</span><div class="radio-row">' +
+            '<label><input type="radio" name="care_setting" value="opd" required' + (p.care_setting === 'opd' ? ' checked' : '') + '> ' + esc(t('opd')) + '</label>' +
+            '<label><input type="radio" name="care_setting" value="ipd"' + (p.care_setting === 'ipd' ? ' checked' : '') + '> ' + esc(t('ipd')) + '</label>' +
+          '</div></div>' +
         '</div>' +
         '<div class="field" style="margin-top:12px"><label for="f-diagnosis">' + esc(t('diagnosis')) + '</label>' +
           '<textarea id="f-diagnosis" name="diagnosis" maxlength="1000">' + esc(p.diagnosis) + '</textarea></div>' +
@@ -506,6 +511,7 @@
         physician_id: form.physician_id.value && form.physician_id.value !== 'other' ? form.physician_id.value : null,
         physician_other: form.physician_id.value === 'other' ? form.physician_other.value.trim() : null,
         nationality: form.nationality.value || null,
+        care_setting: form.care_setting.value || null,
         diagnosis: form.diagnosis.value.trim() || null
       };
       // Only re-anchor the age when it was changed, so it keeps counting up from the original entry.
@@ -558,6 +564,7 @@
         '<div><div class="k">' + esc(t('sex')) + '</div><div class="v">' + esc(sexLabel(p.sex)) + '</div></div>' +
         '<div><div class="k">' + esc(t('physician')) + '</div><div class="v">' + dash(physicianName(results[2], p)) + '</div></div>' +
         '<div><div class="k">' + esc(t('nationality')) + '</div><div class="v">' + dash(nationalityLabel(p.nationality)) + '</div></div>' +
+        '<div><div class="k">' + esc(t('careSetting')) + '</div><div class="v">' + dash(careLabel(p.care_setting)) + '</div></div>' +
       '</div>' +
       (p.diagnosis ? '<div class="k small muted" style="margin-top:12px">' + esc(t('diagnosis')) + '</div>' +
         '<p style="margin:2px 0 0;white-space:pre-wrap">' + esc(p.diagnosis) + '</p>' : '') + '</div>' +
@@ -1292,9 +1299,9 @@
         '</div></div>';
 
     var patientCols = function (p) {
-      return [p.code, p.first_name, p.last_name, patientAge(p), sexLabel(p.sex), p.doctor, nationalityLabel(p.nationality), p.diagnosis];
+      return [p.code, p.first_name, p.last_name, patientAge(p), sexLabel(p.sex), p.doctor, nationalityLabel(p.nationality), careLabel(p.care_setting), p.diagnosis];
     };
-    var patientHead = ['HN', t('firstName'), t('lastName'), t('age'), t('sex'), t('physician'), t('nationality'), t('diagnosis')];
+    var patientHead = ['HN', t('firstName'), t('lastName'), t('age'), t('sex'), t('physician'), t('nationality'), t('careSetting'), t('diagnosis')];
 
     document.getElementById('export-patients').addEventListener('click', function () {
       downloadCsv('sarcopenia-patients-' + now + '.csv',

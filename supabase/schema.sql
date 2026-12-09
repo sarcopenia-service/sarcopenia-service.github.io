@@ -227,6 +227,9 @@ alter table public.patients drop constraint if exists patients_nationality_choic
 alter table public.patients add constraint patients_nationality_choice
   check (nationality in ('thai', 'foreign'));
 
+-- Outpatient or inpatient, chosen when the patient is added.
+alter table public.patients add column if not exists care_setting text check (care_setting in ('opd', 'ipd'));
+
 -- Assessments ---------------------------------------------------------------
 
 create table if not exists public.assessments (
@@ -423,6 +426,7 @@ as $$
     'age', private.sheets_age(p, current_date),
     'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
     'nationality', initcap(p.nationality),
+    'care_setting', upper(p.care_setting),
     'diagnosis', p.diagnosis,
     'physician', private.sheets_physician(p)
   )
@@ -445,6 +449,7 @@ as $$
     'age', private.sheets_age(p, a.assessed_on),
     'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
     'nationality', initcap(p.nationality),
+    'care_setting', upper(p.care_setting),
     'diagnosis', p.diagnosis,
     'height_cm', a.height_cm,
     'weight_kg', a.weight_kg,
