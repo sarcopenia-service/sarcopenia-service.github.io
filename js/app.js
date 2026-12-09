@@ -62,6 +62,7 @@
   }
 
   function sexLabel(sex) { return sex === 'M' ? t('male') : sex === 'F' ? t('female') : '–'; }
+  function nationalityLabel(n) { return n === 'thai' ? t('thai') : n === 'foreign' ? t('foreign') : n || null; }
 
   function tone(result) {
     if (result === 'no_sarcopenia' || result === 'case_negative') return 'ok';
@@ -418,20 +419,14 @@
     showLoading();
     var results = await Promise.all([
       id ? sb.from('patients').select('*').eq('id', id).maybeSingle() : Promise.resolve({ data: null, error: null }),
-      loadPhysicians(),
-      sb.from('patients').select('nationality')
+      loadPhysicians()
     ]);
     if (stale(seq)) return;
     if (results[0].error) throw results[0].error;
     if (id && !results[0].data) return showError(t('notFound'));
-    var p = results[0].data || { code: '', first_name: '', last_name: '', sex: '', nationality: t('thai'), diagnosis: '', physician_id: null, physician_other: '' };
+    var p = results[0].data || { code: '', first_name: '', last_name: '', sex: '', nationality: 'thai', diagnosis: '', physician_id: null, physician_other: '' };
     var docs = results[1];
     var currentAge = id ? patientAge(p) : null;
-    // Nationalities already used, offered as suggestions.
-    var nationalities = [t('thai')];
-    (results[2].data || []).forEach(function (r) {
-      if (r.nationality && nationalities.indexOf(r.nationality) === -1) nationalities.push(r.nationality);
-    });
     // Active doctors, plus this patient's doctor even if since hidden.
     var doctorOptions = docs.list.filter(function (d) { return d.active || d.id === p.physician_id; });
     var backHref = id ? '#/patient/' + esc(id) : '#/patients';
@@ -464,9 +459,10 @@
             '<option value="other"' + (p.physician_other ? ' selected' : '') + '>' + esc(t('otherPhysician')) + '</option></select>' +
             '<input id="f-doctor-other" name="physician_other" maxlength="120" autocomplete="off" style="margin-top:6px"' +
             ' placeholder="' + esc(t('otherPhysicianPh')) + '" aria-label="' + esc(t('otherPhysicianPh')) + '" value="' + esc(p.physician_other) + '"></div>' +
-          '<div class="field"><label for="f-nationality">' + esc(t('nationality')) + '</label>' +
-            '<input id="f-nationality" name="nationality" list="nationality-list" maxlength="60" value="' + esc(p.nationality) + '">' +
-            '<datalist id="nationality-list">' + nationalities.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
+          '<div class="field"><span class="label">' + esc(t('nationality')) + '</span><div class="radio-row">' +
+            '<label><input type="radio" name="nationality" value="thai"' + (p.nationality === 'thai' ? ' checked' : '') + '> ' + esc(t('thai')) + '</label>' +
+            '<label><input type="radio" name="nationality" value="foreign"' + (p.nationality === 'foreign' ? ' checked' : '') + '> ' + esc(t('foreign')) + '</label>' +
+          '</div></div>' +
         '</div>' +
         '<div class="field" style="margin-top:12px"><label for="f-diagnosis">' + esc(t('diagnosis')) + '</label>' +
           '<textarea id="f-diagnosis" name="diagnosis" maxlength="1000">' + esc(p.diagnosis) + '</textarea></div>' +
@@ -509,7 +505,7 @@
         sex: form.sex.value,
         physician_id: form.physician_id.value && form.physician_id.value !== 'other' ? form.physician_id.value : null,
         physician_other: form.physician_id.value === 'other' ? form.physician_other.value.trim() : null,
-        nationality: form.nationality.value.trim() || null,
+        nationality: form.nationality.value || null,
         diagnosis: form.diagnosis.value.trim() || null
       };
       // Only re-anchor the age when it was changed, so it keeps counting up from the original entry.
@@ -561,7 +557,7 @@
         '<div><div class="k">' + esc(t('age')) + '</div><div class="v">' + (age === null ? '–' : age + ' ' + esc(t('years'))) + '</div></div>' +
         '<div><div class="k">' + esc(t('sex')) + '</div><div class="v">' + esc(sexLabel(p.sex)) + '</div></div>' +
         '<div><div class="k">' + esc(t('physician')) + '</div><div class="v">' + dash(physicianName(results[2], p)) + '</div></div>' +
-        '<div><div class="k">' + esc(t('nationality')) + '</div><div class="v">' + dash(p.nationality) + '</div></div>' +
+        '<div><div class="k">' + esc(t('nationality')) + '</div><div class="v">' + dash(nationalityLabel(p.nationality)) + '</div></div>' +
       '</div>' +
       (p.diagnosis ? '<div class="k small muted" style="margin-top:12px">' + esc(t('diagnosis')) + '</div>' +
         '<p style="margin:2px 0 0;white-space:pre-wrap">' + esc(p.diagnosis) + '</p>' : '') + '</div>' +
@@ -1297,7 +1293,7 @@
         '</div></div>';
 
     var patientCols = function (p) {
-      return [p.code, p.first_name, p.last_name, patientAge(p), sexLabel(p.sex), p.doctor, p.nationality, p.diagnosis];
+      return [p.code, p.first_name, p.last_name, patientAge(p), sexLabel(p.sex), p.doctor, nationalityLabel(p.nationality), p.diagnosis];
     };
     var patientHead = ['HN', t('firstName'), t('lastName'), t('age'), t('sex'), t('physician'), t('nationality'), t('diagnosis')];
 

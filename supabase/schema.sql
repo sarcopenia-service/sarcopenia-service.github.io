@@ -218,6 +218,15 @@ alter table public.patients drop constraint if exists patients_hn_format;
 alter table public.patients add constraint patients_hn_format
   check (code ~ '^[0-9]{2}-[0-9]{2}-[0-9]{6}$') not valid;
 
+-- Nationality is a choice: 'thai' or 'foreign' (older rows held free text).
+update public.patients set nationality = null where trim(nationality) = '';
+update public.patients
+   set nationality = case when lower(trim(nationality)) in ('ไทย', 'thai', 'th', 'thailand', 'สัญชาติไทย') then 'thai' else 'foreign' end
+ where nationality is not null and nationality not in ('thai', 'foreign');
+alter table public.patients drop constraint if exists patients_nationality_choice;
+alter table public.patients add constraint patients_nationality_choice
+  check (nationality in ('thai', 'foreign'));
+
 -- Assessments ---------------------------------------------------------------
 
 create table if not exists public.assessments (
@@ -413,7 +422,7 @@ as $$
     'last_name', p.last_name,
     'age', private.sheets_age(p, current_date),
     'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
-    'nationality', p.nationality,
+    'nationality', initcap(p.nationality),
     'diagnosis', p.diagnosis,
     'physician', private.sheets_physician(p)
   )
@@ -435,7 +444,7 @@ as $$
     'last_name', p.last_name,
     'age', private.sheets_age(p, a.assessed_on),
     'sex', case p.sex when 'M' then 'Male' when 'F' then 'Female' end,
-    'nationality', p.nationality,
+    'nationality', initcap(p.nationality),
     'diagnosis', p.diagnosis,
     'height_cm', a.height_cm,
     'weight_kg', a.weight_kg,
