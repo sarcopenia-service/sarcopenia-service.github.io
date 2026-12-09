@@ -1013,18 +1013,17 @@
       var a = readAssessment(form);
       var age = patientAge(p, a.assessed_on);
       var r = AWGS.evaluate(sex, age, a);
-      var cc = cutoffsFor(age);
       var totalEl = document.getElementById('sarcf-total');
       totalEl.className = r.sarcF === null ? '' : 'badge ' + (r.sarcF >= AWGS.SCREEN.sarcF ? 'bad' : 'ok');
       totalEl.textContent = r.sarcF === null ? ''
         : r.sarcF + ' / 10 · ' + (r.sarcF >= AWGS.SCREEN.sarcF ? t('sarcfPositive') : t('sarcfNegative'));
       var massOut = [];
       if (a.asm_kg !== null) massOut.push('ASM ' + a.asm_kg.toFixed(2) + ' ' + t('kg'));
-      if (r.asmi !== null) massOut.push('ASMI ' + r.asmi.toFixed(2) + ' (' + t('cutoff') + ' < ' + cc.asmi.BIA[sex] + ')');
-      if (r.asmBmi !== null) massOut.push('ASM/BMI ' + r.asmBmi.toFixed(2) + ' (' + t('cutoff') + ' < ' + cc.asmBmi.BIA[sex] + ')');
+      if (r.asmi !== null) massOut.push('ASMI ' + r.asmi.toFixed(2));
+      if (r.asmBmi !== null) massOut.push('ASM/BMI ' + r.asmBmi.toFixed(2));
+      // Values only: the form does not interpret muscle mass.
       document.getElementById('mass-out').innerHTML = massOut.length
-        ? '<strong>' + esc(t('derived')) + ':</strong> ' + esc(massOut.join(' · ')) + ' ' +
-          (r.lowMass === null ? '' : interpHtml(r.lowMass ? { tone: 'bad', text: t('interpMassLow') } : { tone: 'ok', text: t('interpMassNormal') }))
+        ? '<strong>' + esc(t('derived')) + ':</strong> ' + esc(massOut.join(' · '))
         : '';
 
       // Live interpretation under each test
