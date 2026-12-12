@@ -611,3 +611,45 @@ create trigger sheets_sync after insert or update or delete on public.assessment
   for each row execute function private.sheets_sync_assessments();
 
 drop function if exists private.sheets_sync();
+
+-- Sign-up alerts --------------------------------------------------------------
+-- Every 15 minutes, new sign-ups that are still waiting are sent in one batch to the
+-- same Apps Script web app, which emails every approved admin. Batching keeps within
+-- Gmail's daily limit when many people sign up at once.
+
+create extension if not exists pg_cron;
+
+alter table public.staff add column if not exists admin_notified_at timestamptz;
+
+create or replace function private.notify_signups()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  admins jsonb;
+  people jsonb;
+begin
+  select jsonb_agg(email) into admins
+    from public.staff where status = 'approved' and role = 'admin' and email is not null;
+  if admins is null or not exists (select 1 from private.settings where key = 'sheets_webhook_url' and value <> '') then
+    return;
+  end if;
+  with fresh as (
+    update public.staff set admin_notified_at = now()
+     where status = 'pending' and admin_notified_at is null
+    returning display_name, email, created_at
+  )
+  select jsonb_agg(jsonb_build_object('name', display_name, 'email', email) order by created_at) into people from fresh;
+  if people is null then
+    return;
+  end if;
+  perform private.sheets_send(jsonb_build_object('signups', jsonb_build_object(
+    'to', admins,
+    'people', people,
+    'waiting', (select count(*) from public.staff where status = 'pending'))));
+end;
+$$;
+
+select cron.schedule('notify-signups', '*/15 * * * *', 'select private.notify_signups();');

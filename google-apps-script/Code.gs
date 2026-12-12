@@ -8,6 +8,9 @@
  * Supabase (supabase/schema.sql) posts batches of ready-made rows on every change:
  *   {"upsert": {"patients": [...], "assessments": [...]}, "delete": {"assessments": [ids]}}
  * and this script keeps one tab per kind, one row per record, matched on the id column (last).
+ * New sign-ups arrive as {"signups": {"to": [admin emails], "people": [{name, email}], "waiting": n}}
+ * and are emailed to the admins. Run testEmail once from the editor to allow sending email.
+ *
  * If a tab's header row differs from COLUMNS below, the tab is cleared and rebuilt, so after
  * changing COLUMNS run `select private.sheets_resync();` in Supabase to fill it again.
  */
@@ -52,6 +55,8 @@ const TABS = {
   }
 };
 
+const SITE_URL = 'https://sarcopenia-service.github.io/#/admin/staff';
+
 const RESULTS = {
   incomplete: 'Insufficient data',
   not_applicable: 'Outside age range (under 50)',
@@ -69,6 +74,7 @@ const RESULTS = {
 function doPost(e) {
   if (!e || !e.parameter || e.parameter.token !== TOKEN || TOKEN === 'PASTE_TOKEN_HERE') return reply('forbidden');
   const msg = JSON.parse(e.postData.contents);
+  if (msg.signups) { emailSignups(msg.signups); return reply('ok'); }
   const upserts = msg.upsert || {};
   const deletes = msg.delete || {};
 
@@ -143,6 +149,26 @@ function cell(field, v) {
   // Text typed by users must not turn into a formula.
   if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
   return v;
+}
+
+// One plain-text email to all admins. Names are typed by strangers, so they are cut to one short line.
+function emailSignups(s) {
+  const people = s.people.map(function (p, i) {
+    return (i + 1) + '. ' + String(p.name || '-').replace(/\s+/g, ' ').slice(0, 80) + ' (' + p.email + ')';
+  });
+  MailApp.sendEmail({
+    to: s.to.join(','),
+    name: 'Sarcopenia Service',
+    subject: 'Sarcopenia Service: มีผู้สมัครใหม่ ' + people.length + ' คน รออนุมัติ',
+    body: 'มีเจ้าหน้าที่สมัครใช้งานใหม่\n\n' + people.join('\n') +
+      '\n\nรออนุมัติทั้งหมด ' + s.waiting + ' คน\nเข้าไปอนุมัติ: ' + SITE_URL +
+      '\n\nก่อนอนุมัติ โปรดตรวจว่าเป็นเจ้าหน้าที่จริง เพราะผู้ที่ได้รับอนุมัติจะเห็นข้อมูลผู้ป่วย'
+  });
+}
+
+// Run this from the editor: asks for permission to send email, then emails you a sample.
+function testEmail() {
+  emailSignups({ to: [Session.getEffectiveUser().getEmail()], people: [{ name: 'ทดสอบ ระบบแจ้งเตือน', email: 'test@example.com' }], waiting: 1 });
 }
 
 function reply(text) {
