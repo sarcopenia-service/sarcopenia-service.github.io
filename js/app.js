@@ -201,6 +201,10 @@
         if (parts[2] === 'assess') return await viewAssessForm(seq, parts[1]);
         return await viewPatient(seq, parts[1]);
       }
+      if (parts[0] === 'assessment' && parts[1] && parts[2] === 'edit') {
+        if (!isAdmin()) return go('#/assessment/' + parts[1]);
+        return await viewAssessForm(seq, null, parts[1]);
+      }
       if (parts[0] === 'assessment' && parts[1]) return await viewAssessment(seq, parts[1]);
       go('#/patients');
     } catch (err) {
@@ -829,6 +833,29 @@
     return a;
   }
 
+  // The reverse of readAssessment: puts a saved assessment back into the form.
+  function fillAssessment(form, a) {
+    var has = function (k) { return a[k] !== null && a[k] !== undefined; };
+    var check = function (name, value) {
+      var el = form.querySelector('input[name="' + name + '"][value="' + value + '"]');
+      if (el) el.checked = true;
+    };
+    form.assessed_on.value = a.assessed_on;
+    check('visit_type', a.visit_type || 'initial');
+    NUMERIC_FIELDS.forEach(function (k) { form[k].value = has(k) ? a[k] : ''; });
+    AWGS.SARC_F_ITEMS.forEach(function (k) { if (has(k)) check(k, a[k]); });
+    BALANCE_FIELDS.forEach(function (b) { form[b[0]].value = a[b[0]] || ''; });
+    ['sppb_side_by_side', 'sppb_semi_tandem'].forEach(function (k) { form[k].value = has(k) ? (a[k] ? '1' : '0') : ''; });
+    ['sppb_gait_unable', 'sppb_chair_unable'].forEach(function (k) { form[k].checked = a[k] === true; });
+    UNABLE_TESTS.forEach(function (u) {
+      var why = a[u.key + '_unable_reason'];
+      form[u.key + '_unable'].checked = !!why;
+      form[u.key + '_unable_reason'].value = why || '';
+      if (u.key === 'inbody') form.do_inbody.checked = u.fields.some(has);
+    });
+    form.notes.value = a.notes || '';
+  }
+
   function flagRow(label, state, detail, words) {
     words = words || [t('low'), t('normal')];
     var cls = state === null ? 'flag-na' : state ? 'flag-low' : 'flag-ok';
@@ -913,8 +940,18 @@
       '<p class="muted small" style="margin:12px 0 0">' + esc(t('disclaimer')) + '</p>';
   }
 
-  async function viewAssessForm(seq, patientId) {
+  // New assessment for a patient, or (admins) a saved one opened for editing.
+  async function viewAssessForm(seq, patientId, editId) {
     showLoading();
+    var saved = null;
+    if (editId) {
+      var found = await sb.from('assessments').select('*').eq('id', editId).maybeSingle();
+      if (stale(seq)) return;
+      if (found.error) throw found.error;
+      saved = found.data;
+      if (!saved) return showError(t('notFound'));
+      patientId = saved.patient_id;
+    }
     var results = await Promise.all([
       sb.from('patients').select('*').eq('id', patientId).maybeSingle(),
       sb.from('assessments').select('height_cm').eq('patient_id', patientId)
@@ -925,7 +962,8 @@
     if (results[0].error) throw results[0].error;
     var p = results[0].data;
     if (!p) return showError(t('notFound'));
-    var back = '<a class="back-link" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>';
+    var backHref = saved ? '#/assessment/' + esc(saved.id) : '#/patient/' + esc(p.id);
+    var back = '<a class="back-link" href="' + backHref + '">← ' + esc(saved ? t('assessment') : p.code) + '</a>';
 
     // AWGS 2025 cut-offs depend on age, so a birth date is required.
     if (patientAge(p) === null) {
@@ -941,7 +979,7 @@
     var lt = function (v) { return t('cutoff') + ' < ' + v; };
 
     main.innerHTML = back +
-      '<h1>' + esc(t('newAssessment')) + ' · ' + esc(p.code) + '</h1>' +
+      '<h1>' + esc(saved ? t('editAssessment') : t('newAssessment')) + ' · ' + esc(p.code) + '</h1>' +
       '<p class="muted small">' + esc(sexLabel(sex)) + ' · ' + ageNow + ' ' + esc(t('years')) + ' · ' +
         esc(ageNow >= 65 ? t('ageBand65') : ageNow >= 50 ? t('ageBand50') : t('under50')) + '</p>' +
       '<div><form id="assess-form" novalidate>' +
@@ -1037,7 +1075,7 @@
           '<textarea id="f-notes" name="notes" maxlength="2000"></textarea></div>' +
           '<p id="form-error" class="error small" hidden></p>' +
           '<div class="form-actions"><button class="btn" type="submit">' + esc(t('save')) + '</button>' +
-          '<a class="btn btn-ghost" href="#/patient/' + esc(p.id) + '">' + esc(t('cancel')) + '</a></div></div>' +
+          '<a class="btn btn-ghost" href="' + backHref + '">' + esc(t('cancel')) + '</a></div></div>' +
       '</form>' +
       '</div>';
 
@@ -1046,6 +1084,10 @@
     // BMI follows weight and height until the user types their own (e.g. the InBody printout).
     var bmiTyped = false;
     form.bmi.addEventListener('input', function () { bmiTyped = form.bmi.value !== ''; });
+    if (saved) {
+      fillAssessment(form, saved);
+      bmiTyped = saved.bmi !== null && saved.bmi !== undefined;
+    }
 
     function update() {
       // Reassessment: no SARC-F, InBody optional.
@@ -1073,7 +1115,9 @@
       }
       var a = readAssessment(form);
       var age = patientAge(p, a.assessed_on);
-      var r = AWGS.evaluate(sex, age, a);
+      // Screening values only older records have still count when one is edited.
+      var r = AWGS.evaluate(sex, age, saved ? Object.assign({ calf_cm: saved.calf_cm, finger_ring_gap: saved.finger_ring_gap,
+        chair_stand_s: saved.chair_stand_s, gait_speed_ms: saved.gait_speed_ms }, a) : a);
       var totalEl = document.getElementById('sarcf-total');
       totalEl.className = r.sarcF === null ? '' : 'badge ' + (r.sarcF >= AWGS.SCREEN.sarcF ? 'bad' : 'ok');
       totalEl.textContent = r.sarcF === null ? ''
@@ -1148,7 +1192,9 @@
       var btn = form.querySelector('button[type=submit]');
       btn.disabled = true;
       btn.textContent = t('saving');
-      var res = await sb.from('assessments').insert(payload).select('id').single();
+      var res = saved
+        ? await sb.from('assessments').update(payload).eq('id', saved.id).select('id').single()
+        : await sb.from('assessments').insert(payload).select('id').single();
       if (res.error) {
         btn.disabled = false;
         btn.textContent = t('save');
@@ -1197,6 +1243,7 @@
       '<div class="page-head"><div><h1>' + esc(t('assessment')) + ' · ' + esc(p.code) + (shortName(p) ? ' · ' + esc(shortName(p)) : '') + '</h1>' +
         '<div class="muted small">' + esc(t('visit_' + (a.visit_type || 'initial'))) + ' · ' + fmtDate(a.assessed_on) + ' · ' + esc(sexLabel(sex)) + (age !== null ? ' · ' + age + ' ' + esc(t('years')) : '') + '</div></div>' +
         '<div class="actions no-print"><button id="print-btn" class="btn btn-ghost" type="button">' + esc(t('print')) + '</button>' +
+        (isAdmin() ? '<a class="btn btn-ghost" href="#/assessment/' + esc(a.id) + '/edit">' + esc(t('edit')) + '</a>' : '') +
         '<button id="delete-assessment" class="btn btn-danger" type="button">' + esc(t('del')) + '</button></div></div>' +
       (a.criteria === 'AWGS2019' ? '<p class="notice small">' + esc(t('criteria2019Note')) + '</p>' : '') +
       '<div class="assess-layout"><div>' +
@@ -1437,16 +1484,17 @@
     var bulkBtn = document.getElementById('approve-selected');
 
     function actions(s) {
-      if (s.user_id === me.user_id) return '<span class="muted small">(' + esc(t('you')) + ')</span>';
       var b = function (action, label, cls) {
         return '<button type="button" class="btn btn-sm ' + (cls || 'btn-ghost') + '" data-action="' + action + '" data-id="' + esc(s.user_id) + '">' + esc(label) + '</button>';
       };
-      if (s.status === 'pending') return b('approved', t('approve'), ' ') + b('rejected', t('reject'), 'btn-danger');
+      var rename = b('rename', t('editName'));
+      if (s.user_id === me.user_id) return '<span class="muted small">(' + esc(t('you')) + ')</span>' + rename;
+      if (s.status === 'pending') return b('approved', t('approve'), ' ') + b('rejected', t('reject'), 'btn-danger') + rename;
       if (s.status === 'approved') {
         return (s.role === 'admin' ? b('role-staff', t('removeAdmin')) : b('role-admin', t('makeAdmin'))) +
-          b('reset', t('resetPassword')) + b('suspended', t('suspend'), 'btn-danger');
+          rename + b('reset', t('resetPassword')) + b('suspended', t('suspend'), 'btn-danger');
       }
-      return b('approved', t('reactivate'));
+      return b('approved', t('reactivate')) + rename;
     }
 
     function paint() {
@@ -1516,6 +1564,14 @@
       var action = btn.dataset.action;
       var r;
 
+      if (action === 'rename') {
+        var newName = prompt(t('fullName'), s.display_name || '');
+        if (newName === null || !newName.trim() || newName.trim() === s.display_name) return;
+        r = await sb.rpc('admin_set_name', { target: s.user_id, new_name: newName.trim().slice(0, 80) });
+        if (r.error) return alert(t('errorPrefix') + r.error.message);
+        if (s.user_id === me.user_id) me.display_name = newName.trim().slice(0, 80);
+        return render();
+      }
       if (action === 'reset') {
         var pw = prompt(t('resetPasswordPrompt').replace('{name}', name));
         if (pw === null) return;

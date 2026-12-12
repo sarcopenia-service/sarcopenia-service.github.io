@@ -152,6 +152,8 @@
       // Assessments
       assessments: 'ประวัติการประเมิน',
       newAssessment: 'ประเมินใหม่',
+      editAssessment: 'แก้ไขผลการประเมิน',
+      editName: 'แก้ชื่อ',
       assessment: 'ผลการประเมิน',
       assessedOn: 'วันที่ประเมิน',
       noAssessments: 'ยังไม่มีการประเมิน',
@@ -471,6 +473,8 @@
       codeTaken: 'This patient code already exists',
       assessments: 'Assessment history',
       newAssessment: 'New assessment',
+      editAssessment: 'Edit assessment',
+      editName: 'Edit name',
       assessment: 'Assessment',
       assessedOn: 'Date',
       noAssessments: 'No assessments yet',

@@ -111,6 +111,8 @@
           } else if (name === 'admin_set_role') {
             if (args.target === user.id) return err('cannot change your own account');
             db.staff.forEach(function (s) { if (s.user_id === args.target) s.role = args.new_role; });
+          } else if (name === 'admin_set_name') {
+            db.staff.forEach(function (s) { if (s.user_id === args.target) s.display_name = args.new_name; });
           } else if (name === 'admin_reset_password') {
             if (args.new_password.length < 8) return err('password must be at least 8 characters');
             users.forEach(function (u) { if (u.id === args.target) u.password = args.new_password; });

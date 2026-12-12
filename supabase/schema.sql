@@ -126,6 +126,25 @@ begin
 end;
 $$;
 
+-- Corrects a staff member's name (also shown as the assessor in the Google Sheet).
+create or replace function public.admin_set_name(target uuid, new_name text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then raise exception 'admin only'; end if;
+  if new_name is null or length(trim(new_name)) not between 1 and 80 then raise exception 'bad name'; end if;
+  update public.staff set display_name = trim(new_name) where user_id = target;
+  perform private.sheets_send(jsonb_build_object('upsert', jsonb_build_object(
+    'assessments', (select coalesce(jsonb_agg(private.sheets_assessment_row(a)), '[]'::jsonb)
+                    from public.assessments a where a.created_by = target))));
+end;
+$$;
+revoke all on function public.admin_set_name(uuid, text) from public, anon;
+grant execute on function public.admin_set_name(uuid, text) to authenticated;
+
 revoke all on function public.admin_set_status(uuid[], text) from public, anon;
 revoke all on function public.admin_set_role(uuid, text) from public, anon;
 revoke all on function public.admin_reset_password(uuid, text) from public, anon;
@@ -351,11 +370,20 @@ create policy "staff full access" on public.patients
   using (public.is_staff())
   with check (public.is_staff());
 
+-- Assessments: staff read, add and delete; only admins change a saved one.
 drop policy if exists "staff full access" on public.assessments;
-create policy "staff full access" on public.assessments
-  for all to authenticated
-  using (public.is_staff())
-  with check (public.is_staff());
+drop policy if exists "staff can read" on public.assessments;
+create policy "staff can read" on public.assessments
+  for select to authenticated using (public.is_staff());
+drop policy if exists "staff can add" on public.assessments;
+create policy "staff can add" on public.assessments
+  for insert to authenticated with check (public.is_staff());
+drop policy if exists "staff can delete" on public.assessments;
+create policy "staff can delete" on public.assessments
+  for delete to authenticated using (public.is_staff());
+drop policy if exists "admins can edit" on public.assessments;
+create policy "admins can edit" on public.assessments
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
 -- Physicians: every approved staff member can read the list; only admins change it.
 alter table public.physicians enable row level security;
