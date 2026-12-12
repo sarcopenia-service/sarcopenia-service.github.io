@@ -1031,7 +1031,6 @@
           '<div class="form-grid">' +
             SEGMENTS.map(function (s) { return numberField(s[0], t(s[1]), { step: '0.01', min: 0, max: s[2] }); }).join('') +
           '</div>' +
-          '<p id="mass-out" class="test-out"></p>' +
           '<h3 style="margin-top:14px">' + esc(t('bodyBalance')) + '</h3>' +
           '<div class="form-stack">' +
             BALANCE_FIELDS.map(function (b) {
@@ -1122,14 +1121,6 @@
       totalEl.className = r.sarcF === null ? '' : 'badge ' + (r.sarcF >= AWGS.SCREEN.sarcF ? 'bad' : 'ok');
       totalEl.textContent = r.sarcF === null ? ''
         : r.sarcF + ' / 10 · ' + (r.sarcF >= AWGS.SCREEN.sarcF ? t('sarcfPositive') : t('sarcfNegative'));
-      var massOut = [];
-      if (a.asm_kg !== null) massOut.push('ASM ' + a.asm_kg.toFixed(2) + ' ' + t('kg'));
-      if (r.asmi !== null) massOut.push('ASMI ' + r.asmi.toFixed(2));
-      if (r.asmBmi !== null) massOut.push('ASM/BMI ' + r.asmBmi.toFixed(2));
-      // Values only: the form does not interpret muscle mass.
-      document.getElementById('mass-out').innerHTML = massOut.length
-        ? '<strong>' + esc(t('derived')) + ':</strong> ' + esc(massOut.join(' · '))
-        : '';
 
       // Live interpretation under each test
       document.getElementById('grip-out').innerHTML = a.grip_kg === null ? ''
