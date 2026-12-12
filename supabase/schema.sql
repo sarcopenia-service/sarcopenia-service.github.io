@@ -294,6 +294,13 @@ alter table public.assessments add column if not exists balance_lower text check
 alter table public.assessments add column if not exists balance_upper_lower text check (balance_upper_lower in ('balanced', 'slightly', 'extremely'));
 alter table public.assessments add column if not exists sixmwt_m numeric(5, 1) check (sixmwt_m between 0 and 1500);
 
+-- Why a test could not be assessed; a reason means the test was marked "unable" and has no values.
+alter table public.assessments add column if not exists sarcf_unable_reason text;
+alter table public.assessments add column if not exists grip_unable_reason text;
+alter table public.assessments add column if not exists inbody_unable_reason text;
+alter table public.assessments add column if not exists sppb_unable_reason text;
+alter table public.assessments add column if not exists sixmwt_unable_reason text;
+
 -- Initial assessment (with SARC-F, InBody required) or reassessment (no SARC-F, InBody optional).
 alter table public.assessments add column if not exists visit_type text not null default 'initial'
   check (visit_type in ('initial', 'reassessment'));
@@ -476,6 +483,11 @@ as $$
     'sppb_chair_s', case when a.sppb_chair_unable then to_jsonb('Unable'::text) else to_jsonb(a.sppb_chair_s) end,
     'sppb', a.sppb,
     'sixmwt_m', a.sixmwt_m,
+    'sarcf_unable_reason', a.sarcf_unable_reason,
+    'grip_unable_reason', a.grip_unable_reason,
+    'inbody_unable_reason', a.inbody_unable_reason,
+    'sppb_unable_reason', a.sppb_unable_reason,
+    'sixmwt_unable_reason', a.sixmwt_unable_reason,
     'result', a.result,
     'physician', private.sheets_physician(p),
     'assessor', (select coalesce(nullif(trim(s.display_name), ''), s.email) from public.staff s where s.user_id = a.created_by)

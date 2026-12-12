@@ -24,6 +24,9 @@
 - SPPB กรอก 3 ส่วน (balance, gait 4 m, chair stands) แล้ว `AWGS.sppbScore` คำนวณ; grip เก็บซ้าย/ขวา `grip_kg` = ค่าสูงสุด
 - Outcome ที่ต้องกรอก (*): SPPB, Grip, BIA (InBody ทุกช่อง); 6MWT ไม่บังคับ. ASM = แขน 2 + ขา 2 จาก Segmental Lean Analysis (`AWGS.asmFromSegments`) ใช้ BIA cut-offs
 - ประเภทการประเมิน `visit_type`: initial (มี SARC-F, InBody บังคับ) / reassessment (ไม่มี SARC-F, InBody optional) ค่าเริ่มต้นเลือกจากว่าผู้ป่วยเคยประเมินแล้วหรือยัง; เลขหัวข้อในฟอร์มนับด้วย CSS counter
+- หน้าเว็บแสดงชื่อผู้ป่วยแบบย่อด้วย `shortName(p)` (2 ตัวอักษรแรกของชื่อและนามสกุล) เสมอ ชื่อเต็มมีเฉพาะฟอร์มแก้ไข, CSV และ Google Sheet
+- ทุกเทสมีช่อง "ไม่สามารถประเมินได้" + เหตุผล (บังคับ) เก็บใน `<key>_unable_reason` (`UNABLE_TESTS` ใน app.js) ส่วน "ทำไม่ได้" ใน SPPB แต่ละท่อนคือได้ 0 คะแนน คนละความหมาย
+- ถ้าเพิ่มคอลัมน์ใหม่ ให้ผู้ใช้รัน schema.sql ก่อน แล้วค่อย push (ไม่งั้นเว็บจริงบันทึกไม่ได้)
 - `schema.sql` ต้อง idempotent เสมอ เพราะผู้ใช้อัปเดตฐานข้อมูลด้วยการรันทั้งไฟล์ซ้ำ
 - `tests/ui.html` สร้างจาก `index.html` (เปลี่ยน path และใช้ `tests/mock-supabase.js`) ถ้าแก้ index.html ต้องแก้ตามด้วย
 - แก้ CSS/JS แล้วต้องเปลี่ยนเลข `?v=` ใน index.html ทุกครั้ง (กันเบราว์เซอร์ใช้ไฟล์เก่าจากแคช)

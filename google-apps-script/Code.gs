@@ -42,7 +42,12 @@ const TABS = {
       ['sppb_side_by_side', 'SPPB side-by-side 10 s'], ['sppb_semi_tandem', 'SPPB semi-tandem 10 s'],
       ['sppb_tandem_s', 'SPPB tandem (s)'], ['sppb_gait_s', 'SPPB gait 4 m (s)'],
       ['sppb_chair_s', 'SPPB 5 chair stands (s)'], ['sppb', 'SPPB total (0-12)'],
-      ['sixmwt_m', '6MWT (m)'], ['result', 'Result'], ['physician', 'Physician'], ['assessor', 'Assessor']
+      ['sixmwt_m', '6MWT (m)'],
+      // Why a test could not be assessed
+      ['sarcf_unable_reason', 'SARC-F unable: reason'], ['grip_unable_reason', 'Grip unable: reason'],
+      ['inbody_unable_reason', 'InBody unable: reason'], ['sppb_unable_reason', 'SPPB unable: reason'],
+      ['sixmwt_unable_reason', '6MWT unable: reason'],
+      ['result', 'Result'], ['physician', 'Physician'], ['assessor', 'Assessor']
     ]
   }
 };

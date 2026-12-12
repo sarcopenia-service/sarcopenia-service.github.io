@@ -222,6 +222,8 @@ legend { font-weight: 600; font-size: 1.02rem; padding: 0; margin-bottom: 10px; 
 .sppb-part { margin-top: 10px; }
 .sppb-title { font-weight: 600; font-size: .925rem; margin-bottom: 6px; }
 label.check { display: flex; align-items: center; gap: 8px; min-height: 40px; align-self: end; font-weight: 400; }
+.unable { margin-bottom: 10px; }
+.unable .field { max-width: 520px; }
 label.check input { width: auto; min-height: 0; }
 tr.sub td { border-bottom: 1px solid var(--border); padding-top: 0; font-size: .85rem; }
 

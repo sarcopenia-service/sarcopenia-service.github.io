@@ -39,6 +39,18 @@
     'sppb_tandem_s', 'sppb_gait_s', 'sppb_chair_s', 'sixmwt_m']
     .concat(SEGMENTS.map(function (s) { return s[0]; }));
 
+  // Tests that can be marked "unable to assess": the reason (required) is saved in
+  // <key>_unable_reason and the test's own fields are left empty.
+  var UNABLE_TESTS = [
+    { key: 'sarcf', label: 'SARC-F', fields: AWGS.SARC_F_ITEMS },
+    { key: 'grip', label: 'Handgrip', fields: ['grip_right_kg', 'grip_left_kg'] },
+    { key: 'inbody', label: 'BIA (InBody)', fields: ['height_cm', 'weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg']
+        .concat(SEGMENTS.map(function (s) { return s[0]; }), BALANCE_FIELDS.map(function (b) { return b[0]; })) },
+    { key: 'sppb', label: 'SPPB', fields: ['sppb_side_by_side', 'sppb_semi_tandem', 'sppb_tandem_s',
+        'sppb_gait_s', 'sppb_gait_unable', 'sppb_chair_s', 'sppb_chair_unable'] },
+    { key: 'sixmwt', label: '6MWT', fields: ['sixmwt_m'] }
+  ];
+
   // Helpers ------------------------------------------------------------------
 
   function esc(v) {
@@ -59,6 +71,17 @@
     var d = new Date(iso + 'T00:00:00');
     if (isNaN(d)) return esc(iso);
     return d.toLocaleDateString(I18N.lang === 'th' ? 'th-TH' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  // Privacy: the website shows only the first 2 letters of the first and last name.
+  // Full names stay in the edit form, the CSV export and the Google Sheet.
+  function shortName(p) {
+    var whole = (p.display_name || '').trim().split(/\s+/);
+    var first = p.first_name || whole[0], last = p.last_name || whole.slice(1).join(' ');
+    return [first, last].map(function (n) {
+      // A letter keeps its vowel and tone marks, so Thai names are not cut mid-letter.
+      return ((n || '').trim().match(/\P{M}[\p{M}ำ]*/gu) || []).slice(0, 2).join('');
+    }).filter(Boolean).join(' ');
   }
 
   function sexLabel(sex) { return sex === 'M' ? t('male') : sex === 'F' ? t('female') : '–'; }
@@ -358,7 +381,7 @@
     showLoading();
     var results = await Promise.all([
       sb.from('patients')
-        .select('id, code, display_name, sex, birth_date, age_years, age_recorded_on, physician_id, physician_other, created_at, assessments(assessed_on, result, created_at)')
+        .select('id, code, display_name, first_name, last_name, sex, birth_date, age_years, age_recorded_on, physician_id, physician_other, created_at, assessments(assessed_on, result, created_at)')
         .order('created_at', { ascending: false }),
       loadPhysicians()
     ]);
@@ -399,7 +422,7 @@
       rows.innerHTML = list.map(function (p) {
         return '<tr class="clickable" data-id="' + esc(p.id) + '">' +
           '<td><a href="#/patient/' + esc(p.id) + '">' + esc(p.code) + '</a></td>' +
-          '<td>' + dash(p.display_name) + '</td>' +
+          '<td>' + dash(shortName(p)) + '</td>' +
           '<td class="hide-sm">' + esc(sexLabel(p.sex)) + '</td>' +
           '<td class="num hide-sm">' + dash(patientAge(p)) + '</td>' +
           '<td class="hide-sm">' + dash(p.doctor) + '</td>' +
@@ -553,7 +576,7 @@
 
     main.innerHTML =
       '<a class="back-link" href="#/patients">← ' + esc(t('patients')) + '</a>' +
-      '<div class="page-head"><h1>' + esc(p.code) + (p.display_name ? ' · ' + esc(p.display_name) : '') + '</h1>' +
+      '<div class="page-head"><h1>' + esc(p.code) + (shortName(p) ? ' · ' + esc(shortName(p)) : '') + '</h1>' +
         '<div class="actions">' +
           '<a class="btn" href="#/patient/' + esc(p.id) + '/assess">+ ' + esc(t('newAssessment')) + '</a>' +
           '<a class="btn btn-ghost" href="#/patient/' + esc(p.id) + '/edit">' + esc(t('edit')) + '</a>' +
@@ -754,6 +777,19 @@
 
   // Views: assessments -------------------------------------------------------
 
+  // "Unable to assess" checkbox with a required reason; ticking it folds #body-<key>.
+  function unableField(key) {
+    return '<div class="unable"><label class="check"><input type="checkbox" name="' + key + '_unable"> ' + esc(t('unableAssess')) + '</label>' +
+      '<div class="field" id="reason-' + key + '" hidden><label for="f-' + key + '-reason">' + esc(t('unableReason')) + '</label>' +
+        '<input id="f-' + key + '-reason" name="' + key + '_unable_reason" maxlength="300" autocomplete="off" required disabled></div></div>';
+  }
+
+  // SARC-F is not part of a reassessment, so it cannot be "unable" there.
+  function isUnable(form, key) {
+    var visit = form.querySelector('input[name="visit_type"]:checked');
+    return form[key + '_unable'].checked && !(key === 'sarcf' && visit && visit.value === 'reassessment');
+  }
+
   function readAssessment(form) {
     var a = { assessed_on: form.assessed_on.value || today() };
     NUMERIC_FIELDS.forEach(function (k) {
@@ -766,15 +802,6 @@
       a[k] = checked && a.visit_type === 'initial' ? Number(checked.value) : null;  // no SARC-F on reassessment
     });
     BALANCE_FIELDS.forEach(function (b) { a[b[0]] = form[b[0]].value || null; });
-    if (a.visit_type === 'reassessment' && !form.do_inbody.checked) {
-      ['height_cm', 'weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg'].concat(SEGMENTS.map(function (s) { return s[0]; }), BALANCE_FIELDS.map(function (b) { return b[0]; }))
-        .forEach(function (k) { a[k] = null; });
-    }
-    // Muscle mass comes from InBody (BIA): ASM = both arms + both legs of Segmental Lean Analysis.
-    a.asm_kg = AWGS.asmFromSegments(a);
-    a.asm_method = a.asm_kg === null ? null : 'BIA';
-    a.asmi = null;  // derived by AWGS.evaluate from ASM and height
-    a.grip_kg = AWGS.bestGrip(a.grip_right_kg, a.grip_left_kg);
     // SPPB balance: a position not held for 10 s ends the test, so later parts are not recorded.
     var yesNo = function (v) { return v === '' ? null : v === '1'; };
     a.sppb_side_by_side = yesNo(form.sppb_side_by_side.value);
@@ -784,6 +811,19 @@
     a.sppb_chair_unable = form.sppb_chair_unable.checked || null;
     if (a.sppb_gait_unable) a.sppb_gait_s = null;
     if (a.sppb_chair_unable) a.sppb_chair_s = null;
+    // Nothing is recorded for a test that could not be assessed, or for InBody left out of a reassessment.
+    UNABLE_TESTS.forEach(function (u) {
+      var unable = isUnable(form, u.key);
+      a[u.key + '_unable_reason'] = unable ? form[u.key + '_unable_reason'].value.trim() || null : null;
+      if (unable || (u.key === 'inbody' && a.visit_type === 'reassessment' && !form.do_inbody.checked)) {
+        u.fields.forEach(function (k) { a[k] = null; });
+      }
+    });
+    // Muscle mass comes from InBody (BIA): ASM = both arms + both legs of Segmental Lean Analysis.
+    a.asm_kg = AWGS.asmFromSegments(a);
+    a.asm_method = a.asm_kg === null ? null : 'BIA';
+    a.asmi = null;  // derived by AWGS.evaluate from ASM and height
+    a.grip_kg = AWGS.bestGrip(a.grip_right_kg, a.grip_left_kg);
     a.sppb = AWGS.sppbScore(a).total;
     a.notes = form.notes.value.trim() || null;
     return a;
@@ -917,6 +957,7 @@
 
         '<div class="card numbered" id="card-screen"><fieldset><legend>' + esc(t('secCaseFinding')) + '</legend>' +
           '<div class="sarcf-head"><h3>' + esc(t('sarcF')) + '</h3><span id="sarcf-total"></span></div>' +
+          unableField('sarcf') + '<fieldset id="body-sarcf">' +
           // One row per item: name + question on the left, a joined 0/1/2 control on the right.
           '<ol class="sarcf-list">' + AWGS.SARC_F_ITEMS.map(function (k, i) {
             return '<li class="sarcf-row">' +
@@ -927,18 +968,20 @@
                 return '<label title="' + esc(score + ' = ' + items[i].o[score]) + '"><input type="radio" name="' + k + '" value="' + score + '">' +
                   '<span><b>' + score + '</b> ' + esc(label) + '</span></label>';
               }).join('') + '</div></li>';
-          }).join('') + '</ol>' +
+          }).join('') + '</ol></fieldset>' +
         '</fieldset></div>' +
 
         '<div class="card numbered"><fieldset><legend>' + esc(t('secStrength')) + '</legend>' +
-          '<div class="form-grid">' +
+          unableField('grip') +
+          '<fieldset id="body-grip"><div class="form-grid">' +
             numberField('grip_right_kg', t('gripRight'), { min: 0, max: 100 }) +
             numberField('grip_left_kg', t('gripLeft'), { min: 0, max: 100 }) +
-          '</div><p id="grip-out" class="test-out"></p></fieldset></div>' +
+          '</div><p id="grip-out" class="test-out"></p></fieldset></fieldset></div>' +
 
         '<div class="card numbered" id="card-mass"><fieldset><legend>' + esc(t('secMass')) + ' <span id="mass-optional" class="muted" hidden>(' + esc(t('optional')) + ')</span></legend>' +
           '<label class="check" id="inbody-toggle" hidden><input type="checkbox" name="do_inbody"> ' + esc(t('doInbody')) + '</label>' +
-          '<div id="mass-body">' +
+          unableField('inbody') +
+          '<fieldset id="body-inbody">' +
           '<div class="form-grid">' +
             numberField('height_cm', t('height'), { min: 80, max: 250, value: lastHeight }) +
             numberField('weight_kg', t('weight'), { min: 10, max: 300 }) +
@@ -960,11 +1003,12 @@
                 '</select></div>';
             }).join('') +
           '</div>' +
-          '</div>' +
+          '</fieldset>' +
         '</fieldset></div>' +
 
         '<div class="card numbered" id="card-perf"><fieldset><legend>' + esc(t('secPerformance')) + '</legend>' +
           '<div class="test-block"><h3>' + esc(t('sppb')) + '</h3>' +
+            unableField('sppb') + '<fieldset id="body-sppb">' +
             '<div class="sppb-part"><div class="sppb-title">1. ' + esc(t('sppbBalance')) + ' <span id="sppb-balance" class="muted small"></span></div>' +
               '<div class="form-grid">' +
                 ['sppb_side_by_side', 'sppb_semi_tandem'].map(function (k) {
@@ -980,10 +1024,12 @@
             '<div class="sppb-part"><div class="sppb-title">3. ' + esc(t('sppbChair')) + ' <span id="sppb-chair" class="muted small"></span></div>' +
               '<div class="form-grid">' + numberField('sppb_chair_s', t('timeSec'), { step: '0.01', min: 0, max: 300 }) +
                 '<label class="check"><input type="checkbox" name="sppb_chair_unable"> ' + esc(t('unable')) + '</label></div></div>' +
-            '<p id="sppb-out" class="test-out"></p>' +
+            '<p id="sppb-out" class="test-out"></p></fieldset>' +
           '</div>' +
           '<div class="test-block">' +
-            numberField('sixmwt_m', t('sixmwt') + ' (' + t('optional') + ')', { step: '1', min: 0, max: 1500 }) +
+            '<h3>' + esc(t('sixmwt').replace(', m', '')) + ' <span class="muted">(' + esc(t('optional')) + ')</span></h3>' +
+            unableField('sixmwt') +
+            '<fieldset id="body-sixmwt">' + numberField('sixmwt_m', t('sixmwtDistance'), { step: '1', min: 0, max: 1500 }) + '</fieldset>' +
           '</div>' +
         '</fieldset></div>' +
 
@@ -1011,8 +1057,16 @@
       var massFirst = massCard.compareDocumentPosition(perfCard) & Node.DOCUMENT_POSITION_FOLLOWING;
       if (reassess && massFirst) perfCard.after(massCard);
       if (!reassess && !massFirst) perfCard.before(massCard);
-      document.getElementById('inbody-toggle').hidden = !reassess;
-      document.getElementById('mass-body').hidden = reassess && !form.do_inbody.checked;
+      document.getElementById('inbody-toggle').hidden = !reassess || form.inbody_unable.checked;
+      // Fold a test that cannot be assessed; disabling it keeps half-typed values from blocking the save.
+      UNABLE_TESTS.forEach(function (u) {
+        var unable = isUnable(form, u.key);
+        var body = document.getElementById('body-' + u.key);
+        body.hidden = unable || (u.key === 'inbody' && reassess && !form.do_inbody.checked);
+        body.disabled = body.hidden || (u.key === 'sarcf' && reassess);
+        document.getElementById('reason-' + u.key).hidden = !unable;
+        form[u.key + '_unable_reason'].disabled = !unable;
+      });
       if (!bmiTyped) {
         var calc = AWGS.bmi(form.weight_kg.value, form.height_cm.value);
         form.bmi.value = calc === null ? '' : calc;
@@ -1070,13 +1124,18 @@
       }
       var cur = update();
       // Required outcome measures: grip, SPPB and InBody BIA (6MWT is optional).
+      // A test marked "unable to assess" needs only its reason.
       var a0 = cur.a, missing = [];
-      if (a0.height_cm === null && a0.visit_type === 'initial') missing.push(t('height'));
-      if (a0.grip_kg === null) missing.push(t('grip'));
-      if (a0.sppb === null) missing.push(t('sppb'));
+      var needBia = a0.visit_type === 'initial' && !form.inbody_unable.checked;
+      UNABLE_TESTS.forEach(function (u) {
+        if (isUnable(form, u.key) && !a0[u.key + '_unable_reason']) missing.push(t('unableReason') + ' (' + u.label + ')');
+      });
+      if (a0.height_cm === null && needBia) missing.push(t('height'));
+      if (a0.grip_kg === null && !form.grip_unable.checked) missing.push(t('grip'));
+      if (a0.sppb === null && !form.sppb_unable.checked) missing.push(t('sppb'));
       var biaMissing = ['weight_kg', 'bmi', 'smm_kg', 'fat_mass_kg'].concat(SEGMENTS.map(function (s) { return s[0]; }))
         .some(function (k) { return a0[k] === null; }) || BALANCE_FIELDS.some(function (b) { return !a0[b[0]]; });
-      if (biaMissing && a0.visit_type === 'initial') missing.push(t('biaShort'));  // InBody optional on reassessment
+      if (biaMissing && needBia) missing.push(t('biaShort'));  // InBody optional on reassessment
       if (missing.length) {
         errEl.textContent = t('requiredMissing') + ' ' + missing.join(', ');
         errEl.hidden = false;
@@ -1104,7 +1163,7 @@
   async function viewAssessment(seq, id) {
     showLoading();
     var res = await sb.from('assessments')
-      .select('*, patient:patients(id, code, display_name, sex, birth_date, age_years, age_recorded_on, created_at)')
+      .select('*, patient:patients(id, code, display_name, first_name, last_name, sex, birth_date, age_years, age_recorded_on, created_at)')
       .eq('id', id).maybeSingle();
     if (stale(seq)) return;
     if (res.error) throw res.error;
@@ -1124,6 +1183,10 @@
         '<td class="muted small">' + esc(cutoff || '') + '</td><td class="' + cls + '">' + esc(text) + '</td></tr>';
     }
     function group(title) { return '<tr class="group"><th colspan="4">' + esc(title) + '</th></tr>'; }
+    function unableRow(key) {
+      var why = a[key + '_unable_reason'];
+      return why ? '<tr class="sub"><td colspan="4"><strong>' + esc(t('unableAssess')) + '</strong>: ' + esc(why) + '</td></tr>' : '';
+    }
     function interpRow(x) { return x ? '<tr class="sub"><td colspan="4">' + interpHtml(x) + '</td></tr>' : ''; }
     var sp = AWGS.sppbScore(a);
     var pn = [t('positive'), t('negative')];
@@ -1131,7 +1194,7 @@
 
     main.innerHTML =
       '<a class="back-link no-print" href="#/patient/' + esc(p.id) + '">← ' + esc(p.code) + '</a>' +
-      '<div class="page-head"><div><h1>' + esc(t('assessment')) + ' · ' + esc(p.code) + (p.display_name ? ' · ' + esc(p.display_name) : '') + '</h1>' +
+      '<div class="page-head"><div><h1>' + esc(t('assessment')) + ' · ' + esc(p.code) + (shortName(p) ? ' · ' + esc(shortName(p)) : '') + '</h1>' +
         '<div class="muted small">' + esc(t('visit_' + (a.visit_type || 'initial'))) + ' · ' + fmtDate(a.assessed_on) + ' · ' + esc(sexLabel(sex)) + (age !== null ? ' · ' + age + ' ' + esc(t('years')) : '') + '</div></div>' +
         '<div class="actions no-print"><button id="print-btn" class="btn btn-ghost" type="button">' + esc(t('print')) + '</button>' +
         '<button id="delete-assessment" class="btn btn-danger" type="button">' + esc(t('del')) + '</button></div></div>' +
@@ -1141,6 +1204,7 @@
           row(t('height'), a.height_cm) +
           group(sectionName('secCaseFinding')) +
           row('SARC-F', r.sarcF === null ? null : r.sarcF + ' / 10', '≥ ' + S.sarcF, r.sarcF === null ? null : r.sarcF >= S.sarcF, pn) +
+          unableRow('sarcf') +
           (r.lowCalf !== null ? row(t('calf'), a.calf_cm, '< ' + S.calf[sex], r.lowCalf, pn) : '') +  // older records only
           (r.sarcCalF !== null ? row('SARC-CalF', r.sarcCalF, '≥ ' + S.sarcCalF, r.sarcCalF >= S.sarcCalF, pn) : '') +
           (r.fingerRingGap !== null ? row(t('fingerRing'), r.fingerRingGap ? t('fingerRingGap') : t('fingerRingNoGap'), '', r.fingerRingGap, pn) : '') +
@@ -1148,8 +1212,8 @@
           (a.grip_right_kg !== null && a.grip_right_kg !== undefined ? row(t('gripRight'), a.grip_right_kg) : '') +
           (a.grip_left_kg !== null && a.grip_left_kg !== undefined ? row(t('gripLeft'), a.grip_left_kg) : '') +
           row(t('gripBest'), a.grip_kg, c ? '< ' + c.grip[sex] : '', r.lowStrength) +
-          interpRow(interpret('grip', a, r, age, sex)) +
-          group(sectionName('secMass')) +
+          interpRow(interpret('grip', a, r, age, sex)) + unableRow('grip') +
+          group(sectionName('secMass')) + unableRow('inbody') +
           row(t('weight'), a.weight_kg) +
           row(t('bmiInput'), a.bmi !== null && a.bmi !== undefined ? a.bmi : AWGS.bmi(a.weight_kg, a.height_cm)) +
           row(t('smm'), a.smm_kg) +
@@ -1167,8 +1231,8 @@
           (sp.total !== null ? '<tr class="sub"><td colspan="4" class="small muted">' +
             esc(t('sppbBalance')) + ' ' + sp.balance + '/4 · ' + esc(t('sppbGaitShort')) + ' ' + sp.gait + '/4 · ' +
             esc(t('sppbChairShort')) + ' ' + sp.chair + '/4</td></tr>' : '') +
-          interpRow(interpret('sppb', a, r, age, sex)) +
-          (a.sixmwt_m !== null && a.sixmwt_m !== undefined ? row(t('sixmwt'), a.sixmwt_m) : '') +
+          interpRow(interpret('sppb', a, r, age, sex)) + unableRow('sppb') +
+          (a.sixmwt_m !== null && a.sixmwt_m !== undefined ? row(t('sixmwt'), a.sixmwt_m) : a.sixmwt_unable_reason ? row(t('sixmwt'), null) + unableRow('sixmwt') : '') +
         '</tbody></table></div></div>' +
         (a.notes ? '<div class="card"><h3>' + esc(t('notes')) + '</h3><p style="margin:0;white-space:pre-wrap">' + esc(a.notes) + '</p></div>' : '') +
       '</div><aside class="card result-panel">' + resultPanel(a, r, a.result, age) + '</aside></div>';
@@ -1315,7 +1379,8 @@
         'bmi', 'smm_kg', 'fat_mass_kg', 'lean_right_arm_kg', 'lean_left_arm_kg', 'lean_trunk_kg', 'lean_right_leg_kg', 'lean_left_leg_kg',
         'balance_upper', 'balance_lower', 'balance_upper_lower',
         'asm_method', 'asm_kg', 'asmi', 'chair_stand_s', 'gait_speed_ms',
-        'sppb_side_by_side', 'sppb_semi_tandem', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_gait_unable', 'sppb_chair_s', 'sppb_chair_unable', 'sppb', 'sixmwt_m'];
+        'sppb_side_by_side', 'sppb_semi_tandem', 'sppb_tandem_s', 'sppb_gait_s', 'sppb_gait_unable', 'sppb_chair_s', 'sppb_chair_unable', 'sppb', 'sixmwt_m']
+        .concat(UNABLE_TESTS.map(function (u) { return u.key + '_unable_reason'; }));
       var rows = [];
       patients.forEach(function (p) {
         p.history.slice().reverse().forEach(function (a) {
